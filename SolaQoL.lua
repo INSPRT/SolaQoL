@@ -404,6 +404,7 @@ end
 
 SLASH_PARTYGREETERTEST1 = "/pgtest"
 SlashCmdList["PARTYGREETERTEST"] = function(msg)
+    msg = string.lower(string.gsub(msg or "", "^%s*(.-)%s*$", "%1"))
     local PortalBtn = NS.PortalBtn
     if msg == "full" then
         print("|cff00ccff[SolaQoL]|r 테스트 모드: 풀 파티 이벤트 시뮬레이션")
@@ -430,6 +431,9 @@ SlashCmdList["PARTYGREETERTEST"] = function(msg)
         end
     elseif msg == "talent" or msg == "spec" then
         print("|cff00ccff[SolaQoL]|r 테스트 모드: 던전 입장 현재 특성 알림 오버레이 표시")
+        if NS.specDisplayFrame then
+            NS.specDisplayFrame.lastDisplayName = nil
+        end
         if NS.ShowSpecDisplay then
             NS.ShowSpecDisplay()
         end

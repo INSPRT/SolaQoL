@@ -102,25 +102,21 @@ specDisplayFrame:SetScript("OnMouseWheel", function(self, delta)
     end
 end)
 
--- Animation & Fadeout
-local animGroup = specDisplayFrame:CreateAnimationGroup()
-
-local fadeIn = animGroup:CreateAnimation("Alpha")
+-- Animation & Auto-Hide Timer
+local fadeInGroup = specDisplayFrame:CreateAnimationGroup()
+local fadeIn = fadeInGroup:CreateAnimation("Alpha")
 fadeIn:SetTarget(specDisplayFrame)
 fadeIn:SetFromAlpha(0)
 fadeIn:SetToAlpha(1)
-fadeIn:SetDuration(0.5)
-fadeIn:SetOrder(1)
+fadeIn:SetDuration(0.4)
 
-local fadeOut = animGroup:CreateAnimation("Alpha")
+local fadeOutGroup = specDisplayFrame:CreateAnimationGroup()
+local fadeOut = fadeOutGroup:CreateAnimation("Alpha")
 fadeOut:SetTarget(specDisplayFrame)
 fadeOut:SetFromAlpha(1)
 fadeOut:SetToAlpha(0)
-fadeOut:SetDuration(1.0)
-fadeOut:SetStartDelay(20.0)
-fadeOut:SetOrder(2)
-
-animGroup:SetScript("OnFinished", function()
+fadeOut:SetDuration(0.8)
+fadeOutGroup:SetScript("OnFinished", function()
     specDisplayFrame:Hide()
 end)
 
@@ -134,8 +130,33 @@ dismissGroup:SetScript("OnFinished", function()
     specDisplayFrame:Hide()
 end)
 
+-- Forward declaration of specMenuFrame so timer script can reference it
+local specMenuFrame
+
+local autoHideTimer = nil
+
+local function CancelAutoHideTimer()
+    if autoHideTimer then
+        autoHideTimer:Cancel()
+        autoHideTimer = nil
+    end
+end
+
+local function StartAutoHideTimer()
+    CancelAutoHideTimer()
+    if fadeOutGroup then fadeOutGroup:Stop() end
+    if specDisplayFrame:IsShown() then
+        specDisplayFrame:SetAlpha(1)
+        autoHideTimer = C_Timer.NewTimer(15.0, function()
+            if specDisplayFrame:IsShown() and not (specMenuFrame and specMenuFrame:IsShown()) then
+                fadeOutGroup:Play()
+            end
+        end)
+    end
+end
+
 -- Dropdown Menu for Spec & Talent Loadout Swapping
-local specMenuFrame = CreateFrame("Frame", "SolaQoL_SpecMenu", UIParent, "BackdropTemplate")
+specMenuFrame = CreateFrame("Frame", "SolaQoL_SpecMenu", UIParent, "BackdropTemplate")
 specMenuFrame:SetFrameStrata("DIALOG")
 specMenuFrame:SetScale(1.15)
 specMenuFrame:SetBackdrop({
@@ -146,6 +167,12 @@ specMenuFrame:SetBackdrop({
 specMenuFrame:SetBackdropColor(0.08, 0.08, 0.08, 0.95)
 specMenuFrame:SetBackdropBorderColor(0, 0, 0, 0.9)
 specMenuFrame:Hide()
+
+specMenuFrame:SetScript("OnHide", function()
+    if specDisplayFrame:IsShown() and not dismissGroup:IsPlaying() then
+        StartAutoHideTimer()
+    end
+end)
 
 local closeMenuFrame = CreateFrame("Frame")
 closeMenuFrame:RegisterEvent("GLOBAL_MOUSE_DOWN")
@@ -371,8 +398,9 @@ local function ToggleSpecMenu()
         specMenuFrame:Hide()
     else
         if BuildSpecMenu() then
-            animGroup:Stop()
-            dismissGroup:Stop()
+            CancelAutoHideTimer()
+            if fadeOutGroup then fadeOutGroup:Stop() end
+            if dismissGroup then dismissGroup:Stop() end
             specDisplayFrame:SetAlpha(1)
             specMenuFrame:Show()
         end
@@ -381,8 +409,9 @@ end
 
 specDisplayFrame:SetScript("OnMouseDown", function(self, button)
     if button == "RightButton" then
+        CancelAutoHideTimer()
         if specMenuFrame:IsShown() then specMenuFrame:Hide() end
-        animGroup:Stop()
+        if fadeOutGroup then fadeOutGroup:Stop() end
         dismissGroup:Stop()
         dismissGroup:Play()
     elseif button == "LeftButton" and not IsAltKeyDown() then
@@ -485,11 +514,15 @@ local function ShowSpecDisplay()
             specDisplayFrame:SetPoint("TOP", UIParent, "TOP", 0, -290)
         end
         
+        local wasShown = specDisplayFrame:IsShown()
         specDisplayFrame:Show()
-        animGroup:Stop()
-        dismissGroup:Stop()
-        specDisplayFrame:SetAlpha(1) -- Reset alpha if reshown during fade.
-        animGroup:Play()
+        if not wasShown then
+            fadeInGroup:Stop()
+            fadeInGroup:Play()
+        else
+            specDisplayFrame:SetAlpha(1)
+        end
+        StartAutoHideTimer()
     end
 end
 
@@ -532,5 +565,6 @@ end)
 
 NS.ShowSpecDisplay  = ShowSpecDisplay
 NS.specDisplayFrame = specDisplayFrame
-NS.specAnimGroup    = animGroup
+NS.specFadeInGroup  = fadeInGroup
+NS.specFadeOutGroup = fadeOutGroup
 NS.specDismissGroup = dismissGroup

@@ -1,4 +1,5 @@
-# 26-08-13 / v0.6.3
+# 26-08-14 / v0.6.4
 
-* Enhanced active specialization & talent display on instance entry. Left-click the active spec overlay to switch specializations or talent loadouts directly.
+* Fixed an issue where the spec overlay did not automatically hide after the configured duration on instance entry.
 * Added customizable greeting delay range settings for party join and keystone completion greetings.
+* Enhanced active specialization & talent display on instance entry with interactive dropdown swap.
