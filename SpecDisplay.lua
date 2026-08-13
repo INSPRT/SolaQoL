@@ -269,7 +269,7 @@ local function BuildSpecMenu()
                         if not InCombatLockdown() then
                             local setSpecFunc = (C_SpecializationInfo and C_SpecializationInfo.SetSpecialization) or SetSpecialization
                             if setSpecFunc then setSpecFunc(i) end
-                            print("|cff00ccff[SolaQoL]|r " .. string.format(L.SPEC_SWAP_MSG_FMT or "특성 변경: %s", name))
+                            print("|cff00ccff[SolaQoL]|r " .. string.format(L.SPEC_CHANGE_MSG_FMT or "전문화 변경: %s", name))
                             HideSpecMenu()
                         end
                     end
