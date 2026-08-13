@@ -56,6 +56,7 @@ NS.DB_DEFAULTS = {
     greetDelayMax              = 70,
     ggDelayMin                 = 50,
     ggDelayMax                 = 100,
+    specMenuScale              = 1.0,
 }
 
 -- Init DB with defaults and run schema migrations

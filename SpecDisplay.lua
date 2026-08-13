@@ -156,9 +156,11 @@ local function StartAutoHideTimer()
 end
 
 -- Dropdown Menu for Spec & Talent Loadout Swapping
+local BASE_MENU_SCALE = 1.30
+
 specMenuFrame = CreateFrame("Frame", "SolaQoL_SpecMenu", UIParent, "BackdropTemplate")
 specMenuFrame:SetFrameStrata("DIALOG")
-specMenuFrame:SetScale(1.15)
+specMenuFrame:SetScale(((SolaQoLDB and SolaQoLDB.specMenuScale) or 1.0) * BASE_MENU_SCALE)
 specMenuFrame:SetBackdrop({
     bgFile   = "Interface\\Buttons\\WHITE8X8",
     edgeFile = "Interface\\Buttons\\WHITE8X8",
@@ -167,6 +169,52 @@ specMenuFrame:SetBackdrop({
 specMenuFrame:SetBackdropColor(0.08, 0.08, 0.08, 0.95)
 specMenuFrame:SetBackdropBorderColor(0, 0, 0, 0.9)
 specMenuFrame:Hide()
+
+-- Scale % text + controls on top right of specMenuFrame
+local scaleText = specMenuFrame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+scaleText:SetTextColor(0.65, 0.65, 0.65, 0.95)
+
+local btnPlus = CreateFrame("Button", nil, specMenuFrame)
+btnPlus:SetSize(16, 16)
+btnPlus:SetPoint("TOPRIGHT", specMenuFrame, "TOPRIGHT", -4, -2)
+local btnPlusText = btnPlus:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+btnPlusText:SetPoint("CENTER", 0, 0)
+btnPlusText:SetText("+")
+btnPlusText:SetTextColor(0.7, 0.7, 0.7, 0.9)
+
+local btnMinus = CreateFrame("Button", nil, specMenuFrame)
+btnMinus:SetSize(16, 16)
+btnMinus:SetPoint("RIGHT", btnPlus, "LEFT", -2, 0)
+local btnMinusText = btnMinus:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+btnMinusText:SetPoint("CENTER", 0, 0)
+btnMinusText:SetText("-")
+btnMinusText:SetTextColor(0.7, 0.7, 0.7, 0.9)
+
+scaleText:SetPoint("RIGHT", btnMinus, "LEFT", -3, 0)
+
+local function RefreshMenuScale()
+    local curScale = (SolaQoLDB and SolaQoLDB.specMenuScale) or 1.0
+    specMenuFrame:SetScale(curScale * BASE_MENU_SCALE)
+    scaleText:SetText(math.floor(curScale * 100 + 0.5) .. "%")
+end
+
+btnPlus:SetScript("OnEnter", function() btnPlusText:SetTextColor(1, 0.82, 0, 1) end)
+btnPlus:SetScript("OnLeave", function() btnPlusText:SetTextColor(0.7, 0.7, 0.7, 0.9) end)
+btnMinus:SetScript("OnEnter", function() btnMinusText:SetTextColor(1, 0.82, 0, 1) end)
+btnMinus:SetScript("OnLeave", function() btnMinusText:SetTextColor(0.7, 0.7, 0.7, 0.9) end)
+
+local function UpdateMenuScale(delta)
+    local curScale = (SolaQoLDB and SolaQoLDB.specMenuScale) or 1.0
+    local newScale = math.max(0.60, math.min(1.60, curScale + delta))
+    newScale = math.floor(newScale * 100 + 0.5) / 100
+    if SolaQoLDB then
+        SolaQoLDB.specMenuScale = newScale
+    end
+    RefreshMenuScale()
+end
+
+btnPlus:SetScript("OnClick", function() UpdateMenuScale(0.05) end)
+btnMinus:SetScript("OnClick", function() UpdateMenuScale(-0.05) end)
 
 specMenuFrame:SetScript("OnHide", function()
     if specDisplayFrame:IsShown() and not dismissGroup:IsPlaying() then
@@ -281,7 +329,7 @@ local function BuildSpecMenu()
 
     if #items == 0 then return false end
 
-    local menuWidth = math.max(220, specDisplayFrame:GetWidth())
+    local menuWidth = 210
     local yOffset   = -6
 
     for idx, itemData in ipairs(items) do
@@ -402,6 +450,7 @@ local function ToggleSpecMenu()
             if fadeOutGroup then fadeOutGroup:Stop() end
             if dismissGroup then dismissGroup:Stop() end
             specDisplayFrame:SetAlpha(1)
+            RefreshMenuScale()
             specMenuFrame:Show()
         end
     end
