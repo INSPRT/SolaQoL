@@ -635,3 +635,13 @@ NS.UpdateBloodlustReadyDisplay = function()
         end
     end
 end
+
+NS.PlayLustStartSound = function()
+    local start_sound = L.SOUND_BLOODLUST_START or "LustOn.mp3"
+    NS.SafePlaySoundFile("Interface\\AddOns\\SolaQoL\\Media\\" .. start_sound, "Master")
+end
+
+NS.PlayLustReadySound = function()
+    local ready_sound = L.SOUND_BLOODLUST_READY or "LustRdy.mp3"
+    NS.SafePlaySoundFile("Interface\\AddOns\\SolaQoL\\Media\\" .. ready_sound, "Master")
+end

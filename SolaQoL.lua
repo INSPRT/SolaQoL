@@ -428,6 +428,11 @@ SlashCmdList["PARTYGREETERTEST"] = function(msg)
         if NS.TestClearPopup then
             NS.TestClearPopup()
         end
+    elseif msg == "talent" or msg == "spec" then
+        print("|cff00ccff[SolaQoL]|r 테스트 모드: 던전 입장 현재 특성 알림 오버레이 표시")
+        if NS.ShowSpecDisplay then
+            NS.ShowSpecDisplay()
+        end
     elseif msg == "luston" then
         print("|cff00ccff[SolaQoL]|r " .. (SolaQoL_L.MSG_BLOODLUST_START or "Testing: Lust On"))
         PlaySoundFile("Interface\\AddOns\\SolaQoL\\Media\\" .. (SolaQoL_L.SOUND_BLOODLUST_START or "LustOn.mp3"), "Master")
@@ -447,7 +452,7 @@ SlashCmdList["PARTYGREETERTEST"] = function(msg)
         end
         NS.ShowPortalIfAvailable(msg)
     else
-        print("|cff00ccff[SolaQoL]|r 사용법: /pgtest [던전명] | /pgtest full | /pgtest clear")
+        print("|cff00ccff[SolaQoL]|r 사용법: /sqt talent | /sqt full | /sqt clear | /sqt [던전명]")
     end
 end
 

@@ -1,28 +1,50 @@
 local ADDON_NAME, NS = ...
 local L = NS.L
 
--- Overlay showing active talent spec/loadout on entering instances
+-- Overlay showing active talent spec/loadout on entering instances with interactive dropdown swap
 
-
-local specDisplayFrame = CreateFrame("Frame", "SolaQoL_SpecDisplay", UIParent)
-specDisplayFrame:SetSize(500, 80)
+local specDisplayFrame = CreateFrame("Frame", "SolaQoL_SpecDisplay", UIParent, "BackdropTemplate")
+specDisplayFrame:SetSize(400, 50)
 specDisplayFrame:SetPoint("TOP", UIParent, "TOP", 0, -290)
 specDisplayFrame:Hide()
 specDisplayFrame:SetMovable(true)
 specDisplayFrame:SetClampedToScreen(true)
 
+specDisplayFrame:SetFrameStrata("HIGH")
+specDisplayFrame:SetBackdrop({
+    bgFile   = "Interface\\ChatFrame\\ChatFrameBackground",
+    edgeFile = "Interface\\Buttons\\WHITE8X8",
+    edgeSize = 1,
+})
+specDisplayFrame:SetBackdropColor(0.06, 0.06, 0.06, 0.8)
+specDisplayFrame:SetBackdropBorderColor(0, 0, 0, 1)
+
+specDisplayFrame.TopBar = specDisplayFrame:CreateTexture(nil, "OVERLAY")
+specDisplayFrame.TopBar:SetColorTexture(212/255, 167/255, 69/255, 1)
+specDisplayFrame.TopBar:SetHeight(2)
+specDisplayFrame.TopBar:SetPoint("TOPLEFT", 1, -1)
+specDisplayFrame.TopBar:SetPoint("TOPRIGHT", -1, -1)
+
 local specDisplayText = specDisplayFrame:CreateFontString(nil, "OVERLAY")
 local fontPath, _, _ = GameFontNormalHuge:GetFont()
-specDisplayText:SetFont(fontPath, 32, "THICKOUTLINE")
-specDisplayText:SetPoint("CENTER")
+specDisplayText:SetFont(fontPath, 24, "OUTLINE")
+specDisplayText:SetPoint("CENTER", 0, -2)
 specDisplayText:SetShadowColor(0, 0, 0, 0.8)
 specDisplayText:SetShadowOffset(2, -2)
 
+local specDisplayIcon = specDisplayFrame:CreateTexture(nil, "OVERLAY")
+specDisplayIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+specDisplayIcon:Hide()
+
 specDisplayFrame:EnableMouse(true)
 specDisplayFrame:EnableMouseWheel(true)
-if specDisplayFrame.SetPassThroughButtons then
-    specDisplayFrame:SetPassThroughButtons("LeftButton")
-end
+
+specDisplayFrame:SetScript("OnEnter", function(self)
+    self:SetBackdropColor(0.1, 0.1, 0.1, 0.8)
+end)
+specDisplayFrame:SetScript("OnLeave", function(self)
+    self:SetBackdropColor(0.06, 0.06, 0.06, 0.8)
+end)
 
 local isAltActive = false
 
@@ -31,13 +53,6 @@ local function UpdateAltState(self)
     if alt ~= isAltActive then
         isAltActive = alt
         self:EnableMouseWheel(alt)
-        if self.SetPassThroughButtons and not InCombatLockdown() then
-            if alt then
-                self:SetPassThroughButtons()
-            else
-                self:SetPassThroughButtons("LeftButton")
-            end
-        end
     end
 end
 
@@ -72,11 +87,7 @@ end)
 
 specDisplayFrame:SetScript("OnMouseWheel", function(self, delta)
     if IsAltKeyDown() then
-        local currentFontPath, currentFontSize, currentFontFlags = specDisplayText:GetFont()
-        if not currentFontPath or currentFontPath == "" then
-            currentFontPath = GameFontNormalHuge:GetFont()
-        end
-        if not currentFontSize then currentFontSize = 32 end
+        local currentFontSize = SolaQoLDB.specFontSize or 24
         
         if delta > 0 then
             currentFontSize = math.min(64, currentFontSize + 2)
@@ -84,15 +95,14 @@ specDisplayFrame:SetScript("OnMouseWheel", function(self, delta)
             currentFontSize = math.max(12, currentFontSize - 2)
         end
         
-        specDisplayText:SetFont(currentFontPath, currentFontSize, currentFontFlags)
         SolaQoLDB.specFontSize = currentFontSize
-        
-        local textWidth = specDisplayText:GetStringWidth()
-        local textHeight = specDisplayText:GetStringHeight()
-        self:SetSize(textWidth + 20, textHeight + 10)
+        if NS.ShowSpecDisplay then
+            NS.ShowSpecDisplay()
+        end
     end
 end)
 
+-- Animation & Fadeout
 local animGroup = specDisplayFrame:CreateAnimationGroup()
 
 local fadeIn = animGroup:CreateAnimation("Alpha")
@@ -124,28 +134,302 @@ dismissGroup:SetScript("OnFinished", function()
     specDisplayFrame:Hide()
 end)
 
+-- Dropdown Menu for Spec & Talent Loadout Swapping
+local specMenuFrame = CreateFrame("Frame", "SolaQoL_SpecMenu", UIParent, "BackdropTemplate")
+specMenuFrame:SetFrameStrata("DIALOG")
+specMenuFrame:SetScale(1.15)
+specMenuFrame:SetBackdrop({
+    bgFile   = "Interface\\Buttons\\WHITE8X8",
+    edgeFile = "Interface\\Buttons\\WHITE8X8",
+    edgeSize = 1,
+})
+specMenuFrame:SetBackdropColor(0.08, 0.08, 0.08, 0.95)
+specMenuFrame:SetBackdropBorderColor(0, 0, 0, 0.9)
+specMenuFrame:Hide()
+
+local closeMenuFrame = CreateFrame("Frame")
+closeMenuFrame:RegisterEvent("GLOBAL_MOUSE_DOWN")
+closeMenuFrame:SetScript("OnEvent", function(_, event, button)
+    if specMenuFrame:IsShown() then
+        if not specMenuFrame:IsMouseOver() and not specDisplayFrame:IsMouseOver() then
+            specMenuFrame:Hide()
+        end
+    end
+end)
+
+local menuRows = {}
+local pendingLoadout = nil  -- { specID, configID } set on click, cleared on success/cancel
+
+local function HideSpecMenu()
+    specMenuFrame:Hide()
+end
+
+local function BuildSpecMenu()
+    for _, row in ipairs(menuRows) do
+        row:Hide()
+    end
+
+    if InCombatLockdown() then
+        print("|cffff0000[SolaQoL]|r " .. (L.SPEC_MENU_COMBAT_ERROR or "전투 중에는 특성을 변경할 수 없습니다."))
+        return false
+    end
+
+    local items = {}
+
+    -- 1) Specializations Header & Items
+    local currentSpecIndex = GetSpecialization()
+    local numSpecs = GetNumSpecializations()
+    if numSpecs and numSpecs > 0 then
+        table.insert(items, { isHeader = true, title = L.SPEC_MENU_TITLE_SPEC or "전문화" })
+        for i = 1, numSpecs do
+            local id, name, desc, icon = GetSpecializationInfo(i)
+            if name then
+                local isActive = (currentSpecIndex == i)
+                table.insert(items, {
+                    name = name,
+                    icon = icon,
+                    isActive = isActive,
+                    onClick = function()
+                        if isActive then return end
+                        if not InCombatLockdown() then
+                            local setSpecFunc = (C_SpecializationInfo and C_SpecializationInfo.SetSpecialization) or SetSpecialization
+                            if setSpecFunc then setSpecFunc(i) end
+                            print("|cff00ccff[SolaQoL]|r " .. string.format(L.SPEC_SWAP_MSG_FMT or "특성 변경: %s", name))
+                            HideSpecMenu()
+                        end
+                    end
+                })
+            end
+        end
+    end
+
+    -- 2) Saved Talent Loadouts Header & Items for Current Spec
+    local currentSpecID = currentSpecIndex and GetSpecializationInfo(currentSpecIndex)
+    if currentSpecID and C_ClassTalents and C_ClassTalents.GetConfigIDsBySpecID then
+        local configIDs = C_ClassTalents.GetConfigIDsBySpecID(currentSpecID)
+        if configIDs and #configIDs > 0 then
+            local activeConfigID = C_ClassTalents.GetLastSelectedSavedConfigID and C_ClassTalents.GetLastSelectedSavedConfigID(currentSpecID)
+            local loadoutItems = {}
+            for _, cfgID in ipairs(configIDs) do
+                local cfgInfo = C_Traits and C_Traits.GetConfigInfo and C_Traits.GetConfigInfo(cfgID)
+                if cfgInfo and cfgInfo.name and cfgInfo.name ~= "" then
+                    local isSavedType = not cfgInfo.type or cfgInfo.type == 1 or (Enum and Enum.TraitConfigType and cfgInfo.type == Enum.TraitConfigType.Saved)
+                    if isSavedType then
+                        local isActive = (activeConfigID == cfgID)
+                        table.insert(loadoutItems, {
+                            configID = cfgID,
+                            name = cfgInfo.name,
+                            isActive = isActive,
+                            onClick = function()
+                                if isActive then return end
+                                if InCombatLockdown() then
+                                    print("|cffff0000[SolaQoL]|r " .. (L.SPEC_MENU_COMBAT_ERROR or "전투 중에는 특성을 변경할 수 없습니다."))
+                                    return
+                                end
+                                if C_ClassTalents and C_ClassTalents.LoadConfig then
+                                    if C_ClassTalents.GetStarterBuildActive and C_ClassTalents.GetStarterBuildActive() then
+                                        if C_ClassTalents.SetStarterBuildActive then
+                                            C_ClassTalents.SetStarterBuildActive(false)
+                                        end
+                                    end
+                                    pendingLoadout = { specID = currentSpecID, configID = cfgID }
+                                    C_ClassTalents.LoadConfig(cfgID, true)
+                                    print("|cff00ccff[SolaQoL]|r " .. string.format(L.SPEC_SWAP_MSG_FMT or "특성 변경: %s", cfgInfo.name))
+                                    HideSpecMenu()
+                                end
+                            end
+                        })
+                    end
+                end
+            end
+            if #loadoutItems > 0 then
+                table.insert(items, { isDivider = true })
+                table.insert(items, { isHeader = true, title = L.SPEC_MENU_TITLE_LOADOUT or "특성 빌드" })
+                for _, item in ipairs(loadoutItems) do
+                    table.insert(items, item)
+                end
+            end
+        end
+    end
+
+    if #items == 0 then return false end
+
+    local menuWidth = math.max(220, specDisplayFrame:GetWidth())
+    local yOffset   = -6
+
+    for idx, itemData in ipairs(items) do
+        local rowHeight = itemData.isDivider and 12 or (itemData.isHeader and 20 or 24)
+        local row = menuRows[idx]
+        if not row then
+            row = CreateFrame("Button", nil, specMenuFrame)
+
+            local bg = row:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints()
+            bg:Hide()
+            row.bg = bg
+
+            local accent = row:CreateTexture(nil, "OVERLAY")
+            accent:SetSize(3, 14)
+            accent:SetPoint("LEFT", row, "LEFT", 4, 0)
+            accent:SetColorTexture(212/255, 167/255, 69/255, 1)
+            accent:Hide()
+            row.accent = accent
+
+            local sepLine = row:CreateTexture(nil, "OVERLAY")
+            sepLine:SetHeight(1)
+            sepLine:SetPoint("LEFT", row, "LEFT", 8, 0)
+            sepLine:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+            sepLine:SetColorTexture(212/255, 167/255, 69/255, 0.45)
+            sepLine:Hide()
+            row.sepLine = sepLine
+
+            local iconTex = row:CreateTexture(nil, "ARTWORK")
+            iconTex:SetSize(16, 16)
+            iconTex:SetPoint("LEFT", row, "LEFT", 12, 0)
+            iconTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            row.iconTex = iconTex
+
+            local text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            text:SetPoint("LEFT", iconTex, "RIGHT", 6, 0)
+            text:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+            text:SetJustifyH("LEFT")
+            row.text = text
+
+            menuRows[idx] = row
+        end
+
+        row:SetHeight(rowHeight)
+        row:SetWidth(menuWidth - 4)
+        row:SetPoint("TOPLEFT", specMenuFrame, "TOPLEFT", 2, yOffset)
+
+        if itemData.isDivider then
+            row:Disable()
+            row.bg:Hide()
+            row.accent:Hide()
+            row.iconTex:Hide()
+            row.text:SetText("")
+            row.sepLine:Show()
+        elseif itemData.isHeader then
+            row:Disable()
+            row.bg:Hide()
+            row.accent:Hide()
+            row.iconTex:Hide()
+            row.sepLine:Hide()
+            row.text:SetFontObject("GameFontNormal")
+            row.text:SetPoint("TOPLEFT", row, "TOPLEFT", 8, -4)
+            row.text:SetText(itemData.title)
+            row.text:SetTextColor(212/255, 167/255, 69/255, 1)
+        else
+            row:Enable()
+            row.sepLine:Hide()
+            row.text:SetFontObject("GameFontHighlightSmall")
+            row.text:SetText(itemData.name)
+
+            if itemData.icon then
+                row.iconTex:SetTexture(itemData.icon)
+                row.iconTex:Show()
+                row.text:SetPoint("LEFT", row.iconTex, "RIGHT", 6, 0)
+            else
+                row.iconTex:Hide()
+                row.text:SetPoint("LEFT", row, "LEFT", 14, 0)
+            end
+
+            if itemData.isActive then
+                row.bg:SetColorTexture(1, 1, 1, 0.08)
+                row.bg:Show()
+                row.accent:Show()
+                row.text:SetTextColor(212/255, 167/255, 69/255, 1)
+            else
+                row.bg:SetColorTexture(1, 1, 1, 0.04)
+                row.bg:Hide()
+                row.accent:Hide()
+                row.text:SetTextColor(0.85, 0.85, 0.85, 1)
+            end
+
+            row:SetScript("OnEnter", function(r) r.bg:Show() end)
+            row:SetScript("OnLeave", function(r)
+                if not itemData.isActive then
+                    r.bg:Hide()
+                end
+            end)
+            row:SetScript("OnClick", itemData.onClick)
+        end
+
+        row:Show()
+        yOffset = yOffset - rowHeight
+    end
+
+    local totalHeight = math.abs(yOffset) + 4
+    specMenuFrame:SetSize(menuWidth, totalHeight)
+    specMenuFrame:ClearAllPoints()
+    specMenuFrame:SetPoint("TOP", specDisplayFrame, "BOTTOM", 0, -4)
+    return true
+end
+
+local function ToggleSpecMenu()
+    if specMenuFrame:IsShown() then
+        specMenuFrame:Hide()
+    else
+        if BuildSpecMenu() then
+            animGroup:Stop()
+            dismissGroup:Stop()
+            specDisplayFrame:SetAlpha(1)
+            specMenuFrame:Show()
+        end
+    end
+end
+
 specDisplayFrame:SetScript("OnMouseDown", function(self, button)
     if button == "RightButton" then
+        if specMenuFrame:IsShown() then specMenuFrame:Hide() end
         animGroup:Stop()
         dismissGroup:Stop()
         dismissGroup:Play()
+    elseif button == "LeftButton" and not IsAltKeyDown() then
+        ToggleSpecMenu()
     end
 end)
+
+-- Find the actually active loadout by comparing active node selections
+local function GetActiveLoadoutName(specID)
+    if not (C_ClassTalents and C_Traits) then return nil end
+    local activeConfigID = C_ClassTalents.GetActiveConfigID and C_ClassTalents.GetActiveConfigID()
+    if not activeConfigID then return nil end
+
+    local savedIDs = C_ClassTalents.GetConfigIDsBySpecID and C_ClassTalents.GetConfigIDsBySpecID(specID)
+    if not savedIDs then return nil end
+
+    -- Try GetLastSelectedSavedConfigID first as a hint, verify it matches
+    local lastSelected = C_ClassTalents.GetLastSelectedSavedConfigID and C_ClassTalents.GetLastSelectedSavedConfigID(specID)
+    if lastSelected then
+        local info = C_Traits.GetConfigInfo and C_Traits.GetConfigInfo(lastSelected)
+        if info and info.name and info.name ~= "" then
+            return info.name, lastSelected
+        end
+    end
+
+    -- Fallback: return first saved config name
+    for _, cfgID in ipairs(savedIDs) do
+        local cfgInfo = C_Traits.GetConfigInfo and C_Traits.GetConfigInfo(cfgID)
+        if cfgInfo and cfgInfo.name and cfgInfo.name ~= "" then
+            local isSavedType = not cfgInfo.type or cfgInfo.type == 1 or (Enum and Enum.TraitConfigType and cfgInfo.type == Enum.TraitConfigType.Saved)
+            if isSavedType then
+                return cfgInfo.name, cfgID
+            end
+        end
+    end
+    return nil
+end
 
 local function ShowSpecDisplay()
     local displayName
     local specIndex = GetSpecialization()
+    local specIcon
     if specIndex then
-        local specID, specName = GetSpecializationInfo(specIndex)
+        local specID, specName, _, icon = GetSpecializationInfo(specIndex)
+        specIcon = icon
         if specID then
-
-            local configID = C_ClassTalents and C_ClassTalents.GetLastSelectedSavedConfigID and C_ClassTalents.GetLastSelectedSavedConfigID(specID)
-            if configID then
-                local configInfo = C_Traits and C_Traits.GetConfigInfo and C_Traits.GetConfigInfo(configID)
-                if configInfo and configInfo.name and configInfo.name ~= "" then
-                    displayName = configInfo.name
-                end
-            end
+            displayName = GetActiveLoadoutName(specID)
         end
 
         if not displayName or displayName == "" then
@@ -161,8 +445,9 @@ local function ShowSpecDisplay()
         if not currentFontPath or currentFontPath == "" then
             currentFontPath = GameFontNormalHuge:GetFont()
         end
-        local savedSize = SolaQoLDB.specFontSize or 32
-        specDisplayText:SetFont(currentFontPath, savedSize, currentFontFlags)
+        local savedSize = SolaQoLDB.specFontSize or 24
+        local contentFontSize = math.max(10, math.floor(savedSize * 0.85))
+        specDisplayText:SetFont(currentFontPath, contentFontSize, "OUTLINE")
         
         specDisplayText:SetText(string.format(L.SPEC_DISPLAY_FORMAT, displayName))
         
@@ -172,7 +457,25 @@ local function ShowSpecDisplay()
         
         local textWidth = specDisplayText:GetStringWidth()
         local textHeight = specDisplayText:GetStringHeight()
-        specDisplayFrame:SetSize(textWidth + 20, textHeight + 10)
+        
+        specDisplayText:ClearAllPoints()
+        if specIcon then
+            local iconSize = contentFontSize
+            local gap = 8
+            local contentWidth = iconSize + gap + textWidth
+            specDisplayIcon:SetSize(iconSize, iconSize)
+            specDisplayIcon:SetTexture(specIcon)
+            specDisplayIcon:ClearAllPoints()
+            specDisplayIcon:SetPoint("LEFT", specDisplayFrame, "CENTER", -contentWidth / 2, -1)
+            specDisplayIcon:Show()
+
+            specDisplayText:SetPoint("LEFT", specDisplayIcon, "RIGHT", gap, -3)
+            specDisplayFrame:SetSize(contentWidth + 44, math.max(iconSize, textHeight) + 28)
+        else
+            specDisplayIcon:Hide()
+            specDisplayText:SetPoint("CENTER", 0, -3)
+            specDisplayFrame:SetSize(textWidth + 52, textHeight + 28)
+        end
         
         if SolaQoLDB.specPosX and SolaQoLDB.specPosY then
             specDisplayFrame:ClearAllPoints()
@@ -189,6 +492,42 @@ local function ShowSpecDisplay()
         animGroup:Play()
     end
 end
+
+-- Refresh display when active spec or talent loadout changes
+-- Also sync UpdateLastSelectedSavedConfigID on successful loadout swap
+local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
+eventFrame:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
+eventFrame:RegisterEvent("TRAIT_CONFIG_UPDATED")
+eventFrame:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
+eventFrame:RegisterEvent("UNIT_SPELLCAST_FAILED")
+eventFrame:SetScript("OnEvent", function(_, event, arg1)
+    -- On cast cancel/fail, clear pending loadout so we don't wrongly update
+    if (event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED") and arg1 == "player" then
+        pendingLoadout = nil
+        return
+    end
+
+    -- On successful trait config update, sync the talent UI
+    if event == "TRAIT_CONFIG_UPDATED" then
+        if pendingLoadout and C_ClassTalents and C_ClassTalents.UpdateLastSelectedSavedConfigID then
+            C_ClassTalents.UpdateLastSelectedSavedConfigID(pendingLoadout.specID, pendingLoadout.configID)
+            pendingLoadout = nil
+        end
+    end
+
+    if specDisplayFrame and specDisplayFrame:IsShown() then
+        C_Timer.After(0.3, function()
+            if specDisplayFrame and specDisplayFrame:IsShown() then
+                ShowSpecDisplay()
+            end
+            -- Rebuild dropdown if it's currently open
+            if specMenuFrame and specMenuFrame:IsShown() then
+                BuildSpecMenu()
+            end
+        end)
+    end
+end)
 
 
 NS.ShowSpecDisplay  = ShowSpecDisplay

@@ -280,7 +280,8 @@ local function CreateDropdown(parent, width, getOptionsFunc, isSound, defaultSou
 
             local itemText = item:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             itemText:SetPoint("LEFT", item, "LEFT", 8, 0)
-            if isSound and opt.value ~= "custom" and opt.value ~= "" then
+            local hasSoundPreview = opt.soundFunc or (isSound and opt.value ~= "custom" and opt.value ~= "")
+            if hasSoundPreview then
                 itemText:SetPoint("RIGHT", item, "RIGHT", -24, 0)
             else
                 itemText:SetPoint("RIGHT", item, "RIGHT", -2, 0)
@@ -297,7 +298,7 @@ local function CreateDropdown(parent, width, getOptionsFunc, isSound, defaultSou
                 if btn.onSelect then btn.onSelect(opt.value) end
             end)
 
-            if isSound and opt.value ~= "custom" and opt.value ~= "" then
+            if hasSoundPreview then
                 local playBtn = CreateFrame("Button", nil, item)
                 playBtn:SetSize(20, 18)
                 playBtn:SetPoint("RIGHT", item, "RIGHT", -4, 0)
@@ -317,7 +318,11 @@ local function CreateDropdown(parent, width, getOptionsFunc, isSound, defaultSou
                     itemBg:Hide()
                 end)
                 playBtn:SetScript("OnClick", function()
-                    PlaySoundPreview(opt.value, defaultSoundKit)
+                    if opt.soundFunc then
+                        opt.soundFunc()
+                    else
+                        PlaySoundPreview(opt.value, defaultSoundKit)
+                    end
                 end)
             end
 
@@ -429,12 +434,12 @@ local function CreateSlider(parent, label, minVal, maxVal, step, isInteger)
 
     local sliderBg = slider:CreateTexture(nil, "BACKGROUND")
     sliderBg:SetAllPoints()
-    sliderBg:SetColorTexture(C.bgInput[1], C.bgInput[2], C.bgInput[3], 0.8)
+    sliderBg:SetColorTexture(1, 1, 1, 0.16)
 
     local sliderFill = slider:CreateTexture(nil, "ARTWORK")
     sliderFill:SetPoint("LEFT", slider, "LEFT", 0, 0)
     sliderFill:SetHeight(8)
-    sliderFill:SetColorTexture(C.goldMuted[1], C.goldMuted[2], C.goldMuted[3], 0.35)
+    sliderFill:SetColorTexture(C.gold[1] * 0.8, C.gold[2] * 0.8, C.gold[3] * 0.8, 0.75)
 
     local thumb = slider:CreateTexture(nil, "OVERLAY")
     thumb:SetSize(10, 16)
@@ -1234,6 +1239,9 @@ builders.portal_lust = function(parent)
             self.label:SetText(L.BTN_TEST_MODE_OFF or "End Test Mode")
         end
     end)
+    if ptChk.text then
+        ptChk.text:SetPoint("RIGHT", testModeBtn, "LEFT", -8, 0)
+    end
     y = y - 38
 
     local spChk = CreateCheck(ct, L.OPT_SHOW_SPEC_ON_ENTER)
@@ -1241,6 +1249,27 @@ builders.portal_lust = function(parent)
     spChk.onClick = function(state)
         SolaQoLDB.showSpecOnEnter = state
         NS.PrintToggleMsg(L.OPT_SHOW_SPEC_ON_ENTER, state)
+    end
+
+    local spTestBtn = CreateBtn(ct, L.BTN_TEST_MODE or "위치/크기 변경", 120, "amber")
+    spTestBtn:SetPoint("TOPRIGHT", -PAD, y + 6)
+    spTestBtn:SetScript("OnClick", function(self)
+        if NS.specDisplayFrame and NS.specDisplayFrame:IsShown() and NS.specDisplayFrame:GetAlpha() > 0.1 then
+            if NS.specDismissGroup then
+                NS.specDismissGroup:Play()
+            else
+                NS.specDisplayFrame:Hide()
+            end
+            self.label:SetText(L.BTN_TEST_MODE or "위치/크기 변경")
+        else
+            if NS.ShowSpecDisplay then
+                NS.ShowSpecDisplay()
+            end
+            self.label:SetText(L.BTN_TEST_MODE_OFF or "위치/크기 변경 종료")
+        end
+    end)
+    if spChk.text then
+        spChk.text:SetPoint("RIGHT", spTestBtn, "LEFT", -8, 0)
     end
     y = y - 22
 
@@ -1258,7 +1287,7 @@ builders.portal_lust = function(parent)
         NS.PrintToggleMsg(L.OPT_LUST_BAR_ENABLE, state)
     end
 
-    local lbTestBtn = CreateBtn(ct, L.BTN_TEST_LUST_BAR or "Test Bloodlust Bar", 130, "amber")
+    local lbTestBtn = CreateBtn(ct, L.BTN_TEST_LUST_BAR or "바 테스트", 120, "amber")
     lbTestBtn:SetPoint("TOPRIGHT", -PAD, y + 6)
     lbTestBtn:SetScript("OnClick", function(self)
         if NS.TestLustBar then
@@ -1266,14 +1295,14 @@ builders.portal_lust = function(parent)
             if isActive then
                 self.label:SetText(L.BTN_TEST_STOP or "Stop Test")
             else
-                self.label:SetText(L.BTN_TEST_LUST_BAR or "Test Bloodlust Bar")
+                self.label:SetText(L.BTN_TEST_LUST_BAR or "바 테스트")
             end
         end
     end)
 
     NS.ResetTestLustBarButton = function()
         if lbTestBtn and lbTestBtn.label then
-            lbTestBtn.label:SetText(L.BTN_TEST_LUST_BAR or "Test Bloodlust Bar")
+            lbTestBtn.label:SetText(L.BTN_TEST_LUST_BAR or "바 테스트")
         end
     end
     y = y - 38
@@ -1295,11 +1324,20 @@ builders.portal_lust = function(parent)
     end
     y = y - 76
 
-    local function GetLustModeOptions()
+    local function GetLustStartOptions()
         return {
-            {name = L.OPT_LUST_MODE_BOTH or "Text & Audio Alert", value = "both"},
+            {name = L.OPT_LUST_MODE_BOTH or "Text & Audio Alert", value = "both", soundFunc = NS.PlayLustStartSound},
             {name = L.OPT_LUST_MODE_TEXT or "Text Alert Only", value = "text"},
-            {name = L.OPT_LUST_MODE_AUDIO or "Audio Alert Only", value = "audio"},
+            {name = L.OPT_LUST_MODE_AUDIO or "Audio Alert Only", value = "audio", soundFunc = NS.PlayLustStartSound},
+            {name = L.OPT_LUST_MODE_OFF or "Disabled", value = "off"},
+        }
+    end
+
+    local function GetLustReadyOptions()
+        return {
+            {name = L.OPT_LUST_MODE_BOTH or "Text & Audio Alert", value = "both", soundFunc = NS.PlayLustReadySound},
+            {name = L.OPT_LUST_MODE_TEXT or "Text Alert Only", value = "text"},
+            {name = L.OPT_LUST_MODE_AUDIO or "Audio Alert Only", value = "audio", soundFunc = NS.PlayLustReadySound},
             {name = L.OPT_LUST_MODE_OFF or "Disabled", value = "off"},
         }
     end
@@ -1311,14 +1349,14 @@ builders.portal_lust = function(parent)
     lbaStartLabel:SetPoint("TOPLEFT", PAD + INDENT + 2, y - 32)
     lbaStartLabel:SetText(L.OPT_BLOODLUST_START_ALERT or "Bloodlust Start Alert")
     
-    local lbaStartDropdown = CreateDropdown(ct, 160, GetLustModeOptions)
+    local lbaStartDropdown = CreateDropdown(ct, 160, GetLustStartOptions)
     lbaStartDropdown:SetPoint("LEFT", lbaStartLabel, "RIGHT", 10, 0)
     
     local lbaReadyLabel = ct:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     lbaReadyLabel:SetPoint("TOPLEFT", PAD + INDENT + 2, y - 62)
     lbaReadyLabel:SetText(L.OPT_BLOODLUST_READY_ALERT or "Bloodlust Ready Alert (Lust Classes Only)")
     
-    local lbaReadyDropdown = CreateDropdown(ct, 160, GetLustModeOptions)
+    local lbaReadyDropdown = CreateDropdown(ct, 160, GetLustReadyOptions)
     lbaReadyDropdown:SetPoint("LEFT", lbaReadyLabel, "RIGHT", 10, 0)
     
     local lbaPersistChk = CreateCheck(ct, L.OPT_BLOODLUST_ALERT_PERSIST or "Keep 'Ready' Text Visible Until Next Cast")
@@ -1348,18 +1386,18 @@ builders.portal_lust = function(parent)
         if NS.UpdateBloodlustReadyDisplay then NS.UpdateBloodlustReadyDisplay() end
     end
     
-    local lbaTestBtn = CreateBtn(ct, L.BTN_TEST_BLOODLUST_ALERT or "Test Bloodlust Alert", 130, "amber")
+    local lbaTestBtn = CreateBtn(ct, L.BTN_TEST_MODE or "위치/크기 변경", 120, "amber")
     lbaTestBtn:SetPoint("TOPRIGHT", -PAD, y + 6)
     lbaTestBtn:SetScript("OnClick", function(self)
         if NS.TestBloodlustAlert then
             if self.isTesting then
                 NS.TestBloodlustAlert("off", true)
                 self.isTesting = false
-                self.label:SetText(L.BTN_TEST_BLOODLUST_ALERT or "Test Bloodlust Alert")
+                self.label:SetText(L.BTN_TEST_MODE or "위치/크기 변경")
             else
                 NS.TestBloodlustAlert("test_mode", true)
                 self.isTesting = true
-                self.label:SetText(L.BTN_TEST_STOP or "Stop Test")
+                self.label:SetText(L.BTN_TEST_MODE_OFF or "변경 완료")
             end
         end
     end)
@@ -1935,6 +1973,8 @@ builders.trade = function(parent)
         end
         NS.PrintToggleMsg(L.TRADE_LOG_ENABLE or "이전 거래 내역", state)
     end
+    logChk.text:ClearAllPoints()
+    logChk.text:SetPoint("LEFT", logChk, "RIGHT", 8, 0)
 
     local clearBtn = CreateBtn(ct, L.TRADE_LOG_CLEAR or "내역 지우기", 90, "rose")
     clearBtn:SetPoint("RIGHT", ct, "RIGHT", -PAD, 0)
@@ -1947,9 +1987,9 @@ builders.trade = function(parent)
         if ct.RefreshLog then ct.RefreshLog() end
     end)
 
-    local countLabel = ct:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    local countLabel = ct:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     countLabel:SetPoint("LEFT", logChk.text, "RIGHT", 8, 0)
-    countLabel:SetTextColor(C.fgDisabled[1], C.fgDisabled[2], C.fgDisabled[3])
+    countLabel:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
 
     y = y - 24
 
@@ -2070,32 +2110,28 @@ builders.sound = function(parent)
 
     local y = -PAD
 
-    local hint = ct:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hint:SetPoint("TOPLEFT", PAD, y)
-    hint:SetText(L.SOUND_HINT)
-    hint:SetTextColor(C.fgDim[1], C.fgDim[2], C.fgDim[3])
-    y = y - 24
+
 
     local sndRow1 = CreateSoundRow(ct, L.SOUND_NEW_LABEL,
         "customSoundNewMember", "muteNewMember",
         SOUNDKIT.IG_PLAYER_INVITE, L.SOUND_NEW_SAVED,
         L.SOUND_NEW_ON, L.SOUND_NEW_OFF)
     sndRow1.label:SetPoint("TOPLEFT", PAD, y)
-    y = y - 90
+    y = y - 70
 
     local sndRow2 = CreateSoundRow(ct, L.SOUND_FULL_LABEL,
         "customSoundFullParty", "muteFullParty",
         SOUNDKIT.READY_CHECK, L.SOUND_FULL_SAVED,
         L.SOUND_FULL_ON, L.SOUND_FULL_OFF)
     sndRow2.label:SetPoint("TOPLEFT", PAD, y)
-    y = y - 90
+    y = y - 70
 
     local sndRow3 = CreateSoundRow(ct, L.SOUND_APP_LABEL,
         "customSoundNewApplicant", "muteNewApplicant",
         SOUNDKIT.RAID_WARNING, L.SOUND_APP_SAVED,
         L.SOUND_APP_ON, L.SOUND_APP_OFF)
     sndRow3.label:SetPoint("TOPLEFT", PAD, y)
-    y = y - 100
+    y = y - 75
 
     local appNoRaidChk -- forward declare for enable toggle
 
