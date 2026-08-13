@@ -1195,7 +1195,133 @@ builders.greetings = function(parent)
         SolaQoLDB.enableGG = state
         NS.PrintToggleMsg(L.OPT_GG_COMPLETE_MSG or "쐐기 던전 완료 인사", state)
     end
-    y = y - 40
+    y = y - 68
+
+    -- ===== Delay Customization Card Container =====
+    local card = CreateFrame("Frame", nil, ct, "BackdropTemplate")
+    card:SetSize(CONTENT_W - PAD * 2, 126)
+    card:SetPoint("TOPLEFT", PAD, y)
+    card:SetBackdrop({
+        bgFile   = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Buttons\\WHITE8X8",
+        edgeSize = 1,
+    })
+    card:SetBackdropColor(C.bgInput[1], C.bgInput[2], C.bgInput[3], 0.45)
+    card:SetBackdropBorderColor(1, 1, 1, 0.08)
+
+    -- Card Title Header
+    local cardTitle = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cardTitle:SetPoint("TOPLEFT", 14, -10)
+    cardTitle:SetText(L.OPT_DELAY_SECTION or "인사 딜레이 설정")
+    cardTitle:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+
+    -- Sub-divider line inside card
+    local cardDiv = card:CreateTexture(nil, "ARTWORK")
+    cardDiv:SetPoint("TOPLEFT", 14, -28)
+    cardDiv:SetPoint("TOPRIGHT", -14, -28)
+    cardDiv:SetHeight(1)
+    cardDiv:SetColorTexture(1, 1, 1, 0.06)
+
+    -- Helper to create a delay row inside card
+    local function CreateCardDelayRow(parentCard, label, dbKeyMin, dbKeyMax, defaultMin, defaultMax, yOffset)
+        local rowLabel = parentCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        rowLabel:SetPoint("TOPLEFT", 14, yOffset)
+        rowLabel:SetText(label)
+
+        -- Fixed X offset so input boxes align vertically across all rows
+        local minBox = CreateEditBox(parentCard, 50)
+        minBox:SetPoint("TOPLEFT", 135, yOffset + 3)
+        minBox:SetNumeric(false)
+        minBox:SetMaxLetters(4)
+
+        local tilde = parentCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        tilde:SetPoint("LEFT", minBox, "RIGHT", 6, 0)
+        tilde:SetText("~")
+
+        local maxBox = CreateEditBox(parentCard, 50)
+        maxBox:SetPoint("LEFT", tilde, "RIGHT", 6, 0)
+        maxBox:SetNumeric(false)
+        maxBox:SetMaxLetters(4)
+
+        local secLabel = parentCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        secLabel:SetPoint("LEFT", maxBox, "RIGHT", 4, 0)
+        secLabel:SetText(L.DELAY_SEC or "초")
+
+        local resetBtn = CreateBtn(parentCard, L.BTN_RESET_DELAY or "초기화", 50, "rose")
+        resetBtn:SetPoint("LEFT", secLabel, "RIGHT", 12, 0)
+
+        local function SaveDelay(notify)
+            local minVal = tonumber(minBox:GetText())
+            local maxVal = tonumber(maxBox:GetText())
+            local curMin = (SolaQoLDB[dbKeyMin] or defaultMin) / 10
+            local curMax = (SolaQoLDB[dbKeyMax] or defaultMax) / 10
+
+            if not minVal or not maxVal or minVal <= 0 or maxVal <= 0 or minVal > maxVal then
+                minBox:SetText(string_format("%.1f", curMin))
+                maxBox:SetText(string_format("%.1f", curMax))
+                if notify then
+                    print("|cffff4444[SolaQoL]|r " .. (L.DELAY_ERROR_INVALID or "올바르지 않은 딜레이 값입니다. (최소값은 0초보다 커야 하며, 최대값보다 작거나 같아야 합니다)"))
+                end
+                minBox:ClearFocus()
+                maxBox:ClearFocus()
+                return
+            end
+
+            local newMin = math.floor(minVal * 10 + 0.5)
+            local newMax = math.floor(maxVal * 10 + 0.5)
+            local oldMin = SolaQoLDB[dbKeyMin]
+            local oldMax = SolaQoLDB[dbKeyMax]
+            SolaQoLDB[dbKeyMin] = newMin
+            SolaQoLDB[dbKeyMax] = newMax
+            minBox:SetText(string_format("%.1f", newMin / 10))
+            maxBox:SetText(string_format("%.1f", newMax / 10))
+            if notify and (newMin ~= oldMin or newMax ~= oldMax) then
+                local fmt = L.DELAY_CHANGED_FMT or "%s 변경: %.1f초 ~ %.1f초"
+                print("|cff00ccff[SolaQoL]|r " .. string_format(fmt, label, newMin / 10, newMax / 10))
+            end
+            minBox:ClearFocus()
+            maxBox:ClearFocus()
+        end
+
+        minBox:SetScript("OnEnterPressed", function() SaveDelay(true) end)
+        maxBox:SetScript("OnEnterPressed", function() SaveDelay(true) end)
+        minBox:SetScript("OnEditFocusLost", function() SaveDelay(true) end)
+        maxBox:SetScript("OnEditFocusLost", function() SaveDelay(true) end)
+
+        local function Refresh()
+            local curMin = (SolaQoLDB[dbKeyMin] or defaultMin) / 10
+            local curMax = (SolaQoLDB[dbKeyMax] or defaultMax) / 10
+            minBox:SetText(string_format("%.1f", curMin))
+            maxBox:SetText(string_format("%.1f", curMax))
+        end
+
+        local function Reset()
+            local oldMin = SolaQoLDB[dbKeyMin]
+            local oldMax = SolaQoLDB[dbKeyMax]
+            SolaQoLDB[dbKeyMin] = defaultMin
+            SolaQoLDB[dbKeyMax] = defaultMax
+            Refresh()
+            if oldMin ~= defaultMin or oldMax ~= defaultMax then
+                local fmt = L.DELAY_CHANGED_FMT or "%s 변경: %.1f초 ~ %.1f초"
+                print("|cff00ccff[SolaQoL]|r " .. string_format(fmt, label, defaultMin / 10, defaultMax / 10))
+            end
+        end
+
+        resetBtn:SetScript("OnClick", Reset)
+
+        return { refresh = Refresh, reset = Reset }
+    end
+
+    local greetDelayRow = CreateCardDelayRow(card, L.OPT_GREET_DELAY or "인사 딜레이", "greetDelayMin", "greetDelayMax", 30, 70, -36)
+    local ggDelayRow    = CreateCardDelayRow(card, L.OPT_GG_DELAY or "완료 인사 딜레이", "ggDelayMin", "ggDelayMax", 50, 100, -66)
+
+    -- Bottom hint footer inside card
+    local cardFooter = card:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    cardFooter:SetPoint("TOPLEFT", 14, -98)
+    cardFooter:SetText(L.DELAY_HINT_FOOTER or "* 설정된 최소 ~ 최대 범위 내에서 무작위 딜레이 후 채팅이 자동 발송됩니다.")
+    cardFooter:SetTextColor(C.fgDisabled[1], C.fgDisabled[2], C.fgDisabled[3])
+
+    y = y - 138
 
     ct.contentHeight = math.abs(y) + PAD
 
@@ -1206,6 +1332,8 @@ builders.greetings = function(parent)
         oChk:SetEnabledState(SolaQoLDB.enableHello)
         if SolaQoLDB.msgHello then hBox:SetText(SolaQoLDB.msgHello) end
         if SolaQoLDB.msgGG    then gBox:SetText(SolaQoLDB.msgGG)    end
+        greetDelayRow.refresh()
+        ggDelayRow.refresh()
     end
 
     ct:SetHeight(ct.contentHeight)

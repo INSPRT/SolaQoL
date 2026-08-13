@@ -113,12 +113,12 @@ local function OnRosterUpdate()
         if St.shouldGreet then
             St.shouldGreet = false
             St.lastChange = NS.Now()
-            NS.DelayChat(SolaQoLDB.msgHello, "PARTY", nil, nil, true)
+            NS.DelayChat(SolaQoLDB.msgHello, "PARTY", SolaQoLDB.greetDelayMin, SolaQoLDB.greetDelayMax, true)
         elseif (NS.Now() - St.lastChange) > 5.0 then
             if hasNew then
                 if not SolaQoLDB.onlyGreetOnceAsMember or UnitIsGroupLeader("player") then
                     St.lastChange = NS.Now()
-                    NS.DelayChat(SolaQoLDB.msgHello, "PARTY", nil, nil, true)
+                    NS.DelayChat(SolaQoLDB.msgHello, "PARTY", SolaQoLDB.greetDelayMin, SolaQoLDB.greetDelayMax, true)
                 end
             end
         end
@@ -270,7 +270,7 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
         NS.ActiveTitleCache = ""
         if SolaQoLDB.enableGG and IsInGroup() and not IsInRaid() and (NS.Now() - St.lastClear) > 10.0 then
             St.lastClear = NS.Now()
-            NS.DelayChat(SolaQoLDB.msgGG, "PARTY", 80, 120, true)
+            NS.DelayChat(SolaQoLDB.msgGG, "PARTY", SolaQoLDB.ggDelayMin, SolaQoLDB.ggDelayMax, true)
         end
 
 

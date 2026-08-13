@@ -52,6 +52,10 @@ NS.DB_DEFAULTS = {
     enableHearthstoneOnClear= true,
     enableApplicantAlertAll = false,
     disableApplicantAlertInRaid = false,
+    greetDelayMin              = 30,
+    greetDelayMax              = 70,
+    ggDelayMin                 = 50,
+    ggDelayMax                 = 100,
 }
 
 -- Init DB with defaults and run schema migrations
