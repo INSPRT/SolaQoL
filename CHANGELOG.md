@@ -1,3 +1,7 @@
+# 26-12-30 / v0.6.7
+
+* Updated for WoW 12.1.7 compatibility and bug fixes.
+
 # 26-10-18 / v0.6.6
 
 * Fixed an issue where trade history only showed gold received when trading items for gold.

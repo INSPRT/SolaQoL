@@ -9,9 +9,11 @@ NS.TooltipInspectTarget = nil
 local TooltipInspectTime = 0
 
 local function SafeMatchGUID(u, g)
+    if NS.IsSecret(g) or not g then return false end
     if not UnitExists(u) then return false end
-    local ok, res = pcall(function() return UnitGUID(u) == g end)
-    return ok and res
+    local ug = UnitGUID(u)
+    if NS.IsSecret(ug) or not ug then return false end
+    return ug == g
 end
 
 local UNIT_CANDIDATES = { "mouseover", "target", "player", "focus", "party1", "party2", "party3", "party4" }
@@ -39,16 +41,19 @@ local SPECIAL_ILVL_OVERRIDES = {
 }
 
 function NS.ComputeUnitItemLevel(u)
-    if not UnitExists(u) or not UnitIsPlayer(u) then return nil end
+    if not UnitExists(u) then return nil end
+    local okP, isPlayer = pcall(UnitIsPlayer, u)
+    if not okP or NS.IsSecret(isPlayer) or not isPlayer then return nil end
 
-    if UnitIsUnit(u, "player") then
-        local _, equipped = GetAverageItemLevel()
-        if equipped and equipped > 0 then return equipped end
+    local okSelf, isSelf = pcall(UnitIsUnit, u, "player")
+    if okSelf and not NS.IsSecret(isSelf) and isSelf then
+        local _, equipped = NS.GetAverageItemLevel()
+        if not NS.IsSecret(equipped) and equipped and equipped > 0 then return equipped end
     end
 
     if C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel and CanInspect(u) then
         local inspectIlvl = C_PaperDollInfo.GetInspectItemLevel(u)
-        if inspectIlvl and inspectIlvl > 0 then return inspectIlvl end
+        if not NS.IsSecret(inspectIlvl) and inspectIlvl and inspectIlvl > 0 then return inspectIlvl end
     end
 
     local sumIlvl = 0
@@ -57,17 +62,17 @@ function NS.ComputeUnitItemLevel(u)
 
     for i = 1, #SCAN_SLOTS do
         local sIdx = SCAN_SLOTS[i]
-        local link = GetInventoryItemLink(u, sIdx)
+        local link = NS.GetInventoryItemLink(u, sIdx)
 
-        if link then
-            local dIlvl = GetDetailedItemLevelInfo(link)
-            local iName = GetItemInfo(link)
+        if not NS.IsSecret(link) and link then
+            local dIlvl = NS.GetDetailedItemLevelInfo(link)
+            local iName = NS.GetItemInfo(link)
 
-            if iName and SPECIAL_ILVL_OVERRIDES[iName] then
+            if not NS.IsSecret(iName) and iName and SPECIAL_ILVL_OVERRIDES[iName] then
                 dIlvl = SPECIAL_ILVL_OVERRIDES[iName]
             end
 
-            if dIlvl then
+            if not NS.IsSecret(dIlvl) and type(dIlvl) == "number" then
                 sumIlvl = sumIlvl + dIlvl
                 loadedItems = loadedItems + 1
             else
@@ -80,12 +85,12 @@ function NS.ComputeUnitItemLevel(u)
 
     if loadedItems > 0 then
         local divisor = 16
-        local mHand = GetInventoryItemLink(u, 16)
-        local oHand = GetInventoryItemLink(u, 17)
+        local mHand = NS.GetInventoryItemLink(u, 16)
+        local oHand = NS.GetInventoryItemLink(u, 17)
 
-        if mHand and not oHand then
-            local _, _, _, _, _, _, _, _, eqLoc = GetItemInfo(mHand)
-            if eqLoc and TWO_HAND_WEAPONS[eqLoc] then divisor = 15 end
+        if not NS.IsSecret(mHand) and mHand and (NS.IsSecret(oHand) or not oHand) then
+            local _, _, _, _, _, _, _, _, eqLoc = NS.GetItemInfo(mHand)
+            if not NS.IsSecret(eqLoc) and eqLoc and TWO_HAND_WEAPONS[eqLoc] then divisor = 15 end
         end
         return sumIlvl / divisor
     end
@@ -107,25 +112,30 @@ end
 if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tooltip, data)
         if not SolaQoLDB.enableTooltipIlvl then return end
-        if not data or not data.guid then return end
+        if not data then return end
 
         local guid = data.guid
-        if not guid then return end
+        if NS.IsSecret(guid) or not guid then return end
 
         local unit = NS.FindUnitByGUID(guid)
-        if not unit or not UnitIsPlayer(unit) then return end
+        if not unit then return end
+        local okP, isPlayer = pcall(UnitIsPlayer, unit)
+        if not okP or NS.IsSecret(isPlayer) or not isPlayer then return end
         local cachedVal = NS.TooltipILvlCache[guid]
 
         local cleanedMythicPrefix = L.MYTHIC_SCORE_PREFIX:gsub("[:%s]+$", "")
 
-        for i = tooltip:NumLines(), 1, -1 do
-            local line = _G[tooltip:GetName() .. "TextLeft" .. i]
-            if line then
-                local t = line:GetText()
-                if t and (t:find(L.ILVL_COLON) or t:find(L.ILVL_LOADING) or t:find(cleanedMythicPrefix)) then
-                    line:SetText(nil)
-                    local rLine = _G[tooltip:GetName() .. "TextRight" .. i]
-                    if rLine then rLine:SetText(nil) end
+        local ttName = tooltip and tooltip.GetName and tooltip:GetName()
+        if ttName then
+            for i = tooltip:NumLines(), 1, -1 do
+                local line = _G[ttName .. "TextLeft" .. i]
+                if line then
+                    local okT, t = pcall(line.GetText, line)
+                    if okT and not NS.IsSecret(t) and type(t) == "string" and (t:find(L.ILVL_COLON) or t:find(L.ILVL_LOADING) or t:find(cleanedMythicPrefix)) then
+                        line:SetText(nil)
+                        local rLine = _G[ttName .. "TextRight" .. i]
+                        if rLine then rLine:SetText(nil) end
+                    end
                 end
             end
         end
@@ -140,7 +150,7 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
         if C_PlayerInfo and C_PlayerInfo.GetPlayerMythicPlusRatingSummary then
             local info = C_PlayerInfo.GetPlayerMythicPlusRatingSummary(unit)
             local score = info and info.currentSeasonScore
-            if score and score > 0 then
+            if not NS.IsSecret(score) and type(score) == "number" and score > 0 then
                 local sColor = C_ChallengeMode and C_ChallengeMode.GetDungeonScoreRarityColor and C_ChallengeMode.GetDungeonScoreRarityColor(score)
                 local r, g, b = 1, 1, 1
                 if sColor then r, g, b = sColor.r, sColor.g, sColor.b end
@@ -166,10 +176,10 @@ function NS.SaveLFGInfo()
             if info and info.numMembers then
                 for i = 1, info.numMembers do
                     local name, class, localizedClass, level, itemLevel, honorLevel, tank, healer, damage, assignedRole, relationship, dungeonScore, pvpItemLevel, factionGroup, raceID, specID = C_LFGList.GetApplicantMemberInfo(id, i)
-                    if name and itemLevel and itemLevel > 0 then
+                    if not NS.IsSecret(name) and name and not NS.IsSecret(itemLevel) and type(itemLevel) == "number" and itemLevel > 0 then
                         local specName = ""
-                        if specID and type(specID) == "number" and specID > 0 then
-                            specName = select(2, GetSpecializationInfoByID(specID)) or ""
+                        if not NS.IsSecret(specID) and type(specID) == "number" and specID > 0 and NS.GetSpecializationInfoByID then
+                            specName = select(2, NS.GetSpecializationInfoByID(specID)) or ""
                         end
                         NS.LFGMemory[name] = { ilvl = itemLevel, spec = specName }
                     end
@@ -208,7 +218,7 @@ function NS.PrintResult()
     for _, v in pairs(NS.ScanData) do
         if v.isDone or v.ilvl > 0 then
             local specStr = v.spec and ("("..v.spec..")") or ""
-            local classColor = select(4, GetClassColor(v.class))
+            local classColor = (v.class and select(4, GetClassColor(v.class))) or "ffffffff"
             DEFAULT_CHAT_FRAME:AddMessage(format("  %s %.1f |c%s%s|r |cffcccccc%s|r", NS.GetRoleIcon(v.unit), v.ilvl, classColor, v.name, specStr), 1, 0.82, 0)
         end
     end
@@ -236,11 +246,12 @@ function NS.RefreshRoster(count)
     for i = 1, count do
         local u = "party"..i
         local g = UnitGUID(u)
-        if g then cur[g] = u end
+        if not NS.IsSecret(g) and g then cur[g] = u end
     end
 
+    local myGuid = UnitGUID("player")
     for g in pairs(NS.ScanData) do
-        if not cur[g] and g ~= UnitGUID("player") then
+        if not cur[g] and (NS.IsSecret(myGuid) or g ~= myGuid) then
             NS.ScanData[g] = nil
         end
     end
@@ -253,15 +264,18 @@ function NS.RefreshRoster(count)
         else
             NS.ScanData[g] = { isDone = false, unit = u, class = select(2, UnitClass(u)), ilvl = 0 }
         end
-        NS.ScanData[g].name, NS.ScanData[g].realm = UnitName(u)
-        if not NS.ScanData[g].realm then NS.ScanData[g].realm = GetRealmName() end
+        local uName, uRealm = UnitName(u)
+        if NS.IsSecret(uName) then uName = nil end
+        if NS.IsSecret(uRealm) then uRealm = nil end
+        NS.ScanData[g].name = uName or ""
+        NS.ScanData[g].realm = uRealm or GetRealmName()
 
         local fullName = NS.ScanData[g].name
-        if NS.ScanData[g].realm and NS.ScanData[g].realm ~= "" then
+        if fullName ~= "" and NS.ScanData[g].realm and NS.ScanData[g].realm ~= "" then
             fullName = fullName .. "-" .. NS.ScanData[g].realm
         end
 
-        local cached = NS.LFGMemory[fullName] or NS.LFGMemory[NS.ScanData[g].name]
+        local cached = (fullName ~= "" and NS.LFGMemory[fullName]) or (NS.ScanData[g].name ~= "" and NS.LFGMemory[NS.ScanData[g].name]) or nil
         if cached then
             if type(cached) == "table" and cached.ilvl and cached.ilvl > 0 and NS.ScanData[g].ilvl <= 0 then
                 NS.ScanData[g].ilvl = cached.ilvl
@@ -279,16 +293,17 @@ end
 
 
 function NS.HandleInspectReady(guid)
-    if not guid then return end
+    if NS.IsSecret(guid) or not guid then return end
 
 
     if guid == NS.inspectingGUID then
         local d = NS.ScanData[guid]
         if d then
-            d.ilvl = C_PaperDollInfo.GetInspectItemLevel(d.unit) or 0
-            local specID = GetInspectSpecialization(d.unit)
-            if specID and specID > 0 then
-                d.spec = select(2, GetSpecializationInfoByID(specID)) or ""
+            local inspectIlvl = C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel and C_PaperDollInfo.GetInspectItemLevel(d.unit)
+            d.ilvl = (not NS.IsSecret(inspectIlvl) and type(inspectIlvl) == "number" and inspectIlvl) or 0
+            local specID = NS.GetInspectSpecialization and NS.GetInspectSpecialization(d.unit)
+            if not NS.IsSecret(specID) and type(specID) == "number" and specID > 0 and NS.GetSpecializationInfoByID then
+                d.spec = select(2, NS.GetSpecializationInfoByID(specID)) or ""
             end
             d.isDone = true
         end
@@ -310,7 +325,7 @@ function NS.HandleInspectReady(guid)
                         if line then
                             local ok, match = pcall(function()
                                 local t = line:GetText()
-                                return t and t:find(L.ILVL_COLON)
+                                return not NS.IsSecret(t) and type(t) == "string" and t:find(L.ILVL_COLON)
                             end)
                             if ok and match then
                                 local rLine = _G["GameTooltipTextRight"..i]

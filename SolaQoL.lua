@@ -31,7 +31,9 @@ local function ClearOldTitleOnManualInvite()
         NS.ActiveTitleCache = ""
     end
 end
-hooksecurefunc(C_PartyInfo, "InviteUnit", ClearOldTitleOnManualInvite)
+if C_PartyInfo and C_PartyInfo.InviteUnit then
+    hooksecurefunc(C_PartyInfo, "InviteUnit", ClearOldTitleOnManualInvite)
+end
 if InviteUnit then hooksecurefunc("InviteUnit", ClearOldTitleOnManualInvite) end
 
 
@@ -132,10 +134,10 @@ local function OnRosterUpdate()
             NS.ScanData[myGuid] = {
                 name    = UnitName("player"),
                 class   = select(2, UnitClass("player")),
-                ilvl    = select(2, GetAverageItemLevel()),
+                ilvl    = select(2, NS.GetAverageItemLevel()),
                 isDone  = true,
                 unit    = "player",
-                spec    = select(2, GetSpecializationInfo(GetSpecialization() or 0)) or "",
+                spec    = select(2, NS.GetSpecializationInfo(NS.GetSpecialization() or 0)) or "",
             }
             if NS.scanLoop then NS.scanLoop:Cancel() end
             local tickCount = 0
@@ -199,7 +201,7 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
 
     elseif ev == "PLAYER_ENTERING_WORLD" then
         if arg1 or arg2 then
-            local getMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+            local getMetadata = NS.GetAddOnMetadata
             local ver = getMetadata and getMetadata("SolaQoL", "Version") or "1.0.0"
             local fmt = L.WELCOME_MSG_FMT or "|cff00ccff[SolaQoL]|r %s Activated."
             print(string_format(fmt, ver))
@@ -233,9 +235,12 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
             end
         else
             St.lastInstanceID = nil
-            if NS.specDisplayFrame then
+            if NS.HideSpecDisplay then
+                NS.HideSpecDisplay(false)
+            elseif NS.specDisplayFrame then
                 NS.specDisplayFrame:Hide()
-                if NS.specAnimGroup then NS.specAnimGroup:Stop() end
+                if NS.specFadeInGroup then NS.specFadeInGroup:Stop() end
+                if NS.specFadeOutGroup then NS.specFadeOutGroup:Stop() end
                 if NS.specDismissGroup then NS.specDismissGroup:Stop() end
             end
         end
@@ -285,6 +290,7 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
             if not IsInGroup() or UnitIsGroupLeader("player") or UnitIsGroupAssistant("player") or SolaQoLDB.enableApplicantAlertAll then
                 if C_LFGList.HasActiveEntryInfo() then
                     local _, numAct = C_LFGList.GetNumApplicants()
+                    if NS.IsSecret(numAct) then numAct = 0 end
                     numAct = numAct or 0
                     if numAct > St.prevAppCount then
                         NS.FlashClientIcon()
@@ -296,7 +302,7 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
                             end
                         end
                         print("|cff00ccff[SolaQoL]|r " .. L.MSG_NEW_APPLICANT .. string_format(L.APPLICANT_WAITING_FMT, numAct))
-                        if PVEFrame and not PVEFrame:IsShown() then
+                        if PVEFrame and not PVEFrame:IsShown() and not InCombatLockdown() then
                             if LFGListUtil_OpenBestWindow then
                                 LFGListUtil_OpenBestWindow()
                             end
@@ -309,7 +315,7 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
 
     elseif ev == "LFG_LIST_SEARCH_RESULT_UPDATED" then
         local id = arg1
-        if id then
+        if id and not NS.IsSecret(id) then
             local info = C_LFGList.GetSearchResultInfo(id)
             if info then
                 local fullTitle, hasCat, aID, rawName = NS.BuildLFGTitle(info.name, info.activityIDs, info.activityID)
@@ -340,7 +346,7 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
         local id, name = arg1, arg2
         local resolved = false
 
-        if id and NS.AppliedTitles[id] then
+        if id and not NS.IsSecret(id) and NS.AppliedTitles[id] then
             local data = NS.AppliedTitles[id]
             if data.hasCat then
                 NS.UpdateActiveTitle(data.title, true)

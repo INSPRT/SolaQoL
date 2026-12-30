@@ -133,16 +133,16 @@ local function AnnounceTrade(statusLabel, summaryStr)
     local isSentToOthers = false
     
     if SolaQoLDB.tradeWhisper and TradeData.targetName and TradeData.targetName ~= "" then
-        C_ChatInfo.SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "WHISPER", nil, TradeData.targetName)
+        NS.SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "WHISPER", nil, TradeData.targetName)
         isSentToOthers = true
     end
     
     if SolaQoLDB.tradeParty then
         if IsInRaid() then
-            C_ChatInfo.SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "RAID")
+            NS.SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "RAID")
             isSentToOthers = true
         elseif IsInGroup() then
-            C_ChatInfo.SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "PARTY")
+            NS.SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "PARTY")
             isSentToOthers = true
         end
     end
@@ -205,7 +205,9 @@ local function HandleTradeEvent(ev, arg1, arg2)
         UpdateTradeData()
 
     elseif ev == "UI_INFO_MESSAGE" then
+        if NS.IsSecret(arg1) or not arg1 then return end
         local errorName = GetGameMessageInfo(arg1)
+        if NS.IsSecret(errorName) then return end
         if errorName == "ERR_TRADE_COMPLETE" then
             local summary = BuildTradeSummary()
             AnnounceTrade(L.TRADE_SUCCESS, summary)
@@ -221,6 +223,7 @@ local function HandleTradeEvent(ev, arg1, arg2)
         end
 
     elseif ev == "UI_ERROR_MESSAGE" then
+        if NS.IsSecret(arg2) or not arg2 then return end
         if ERR_EVENTS[arg2] then
             AnnounceTrade(L.TRADE_ERROR_HDR, "<" .. arg2 .. ">")
         end

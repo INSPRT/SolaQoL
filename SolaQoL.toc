@@ -1,8 +1,8 @@
-## Interface: 120100, 120105
+## Interface: 120105, 120107
 ## Title: SolaQoL
 ## Notes: Automatic Greeting and Better Sound Alerts
 ## Author: progative
-## Version: 0.6.6a
+## Version: 0.6.7
 ## X-Curse-Project-ID: 1470959
 ## SavedVariables: SolaQoLDB
 ## SavedVariablesPerCharacter: SolaQoLCharDB

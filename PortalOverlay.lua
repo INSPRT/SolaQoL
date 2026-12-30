@@ -3,8 +3,6 @@ local ADDON_NAME, NS = ...
 local L = NS.L
 
 local InCombatLockdown = InCombatLockdown
-local IsPlayerSpell    = IsPlayerSpell
-local IsSpellKnown     = IsSpellKnown
 local IsInInstance     = IsInInstance
 local string_find      = string.find
 local string_format    = string.format
@@ -25,6 +23,7 @@ end
 table.sort(sortedPortals, function(a, b) return #a.name > #b.name end)
 
 local function FindPortalMatch(title)
+    if NS.IsSecret(title) or type(title) ~= "string" then return nil, nil end
     for i = 1, #sortedPortals do
         local entry = sortedPortals[i]
         if string_find(title, entry.pattern) then
@@ -166,11 +165,11 @@ PortalBtn.AnnounceBtn:SetScript("OnLeave", function(self)
     self:SetBackdropColor(0.12, 0.12, 0.12, 0.9)
 end)
 PortalBtn.AnnounceBtn:SetScript("OnClick", function()
-    if PortalBtn.lastTitle and (PortalBtn.isTestMode or (IsInGroup() and UnitIsGroupLeader("player"))) then
+    if PortalBtn.lastTitle and not NS.IsSecret(PortalBtn.lastTitle) and (PortalBtn.isTestMode or (IsInGroup() and UnitIsGroupLeader("player"))) then
         local fmt     = L.ANNOUNCE_MSG_FMT or "%1$s 입니다 출발해 주세요!"
-        local short   = PortalBtn.shortName or PortalBtn.lastTitle
+        local short   = (not NS.IsSecret(PortalBtn.shortName) and PortalBtn.shortName) or PortalBtn.lastTitle
         local full    = PortalBtn.lastTitle
-        local dungeon = PortalBtn.dungeonName or short
+        local dungeon = (not NS.IsSecret(PortalBtn.dungeonName) and PortalBtn.dungeonName) or short
         local msg     = string_format(fmt, short, full, dungeon)
         -- Strip Blizzard kstring escape codes that cause SendChatMessage to reject the message
         msg = msg:gsub("|K[^|]*|k", "")
@@ -179,7 +178,7 @@ PortalBtn.AnnounceBtn:SetScript("OnClick", function()
         if PortalBtn.isTestMode and not (IsInGroup() and UnitIsGroupLeader("player")) then
             print("|cff00ccff[SolaQoL Test]|r 파티 채팅 시뮬레이션: " .. msg)
         elseif msg ~= "" then
-            C_ChatInfo.SendChatMessage(msg, "PARTY")
+            NS.SendChatMessage(msg, "PARTY")
         end
     end
 end)
@@ -203,14 +202,8 @@ PortalBtn:HookScript("PreClick", function(self)
     end
 
     if spellID and spellName then
-        local start, duration
-        if C_Spell and C_Spell.GetSpellCooldown then
-            local cd = C_Spell.GetSpellCooldown(spellID)
-            if cd then start = cd.startTime; duration = cd.duration end
-        elseif GetSpellCooldown then
-            start, duration = GetSpellCooldown(spellID)
-        end
-        if start and duration and duration > 1.5 then
+        local start, duration = NS.GetSpellCooldown(spellID)
+        if not NS.IsSecret(start) and not NS.IsSecret(duration) and start and duration and duration > 1.5 then
             local remaining = start + duration - GetTime()
             if remaining > 0 then
                 local mins = math_floor(remaining / 60)
@@ -321,15 +314,8 @@ end)
 -- Bind portal spell & update visuals (must run out of combat)
 local function ApplyPortalUI(spellID, dungeonName, title)
     local isNewPortal = not PortalBtn:IsShown() or PortalBtn.spellID ~= spellID
-    local spellName, spellIcon, isKnown
-    if C_Spell and C_Spell.GetSpellInfo then
-        local info = C_Spell.GetSpellInfo(spellID)
-        if info then spellName = info.name; spellIcon = info.iconID end
-    end
-    if not spellName and GetSpellInfo then
-        spellName, _, spellIcon = GetSpellInfo(spellID)
-    end
-    isKnown = (IsPlayerSpell and IsPlayerSpell(spellID)) or (IsSpellKnown and IsSpellKnown(spellID))
+    local spellName, _, spellIcon = NS.GetSpellInfo(spellID)
+    local isKnown = NS.IsSpellKnown(spellID)
 
     PortalBtn.lastTitle   = title
     PortalBtn.spellID     = spellID
@@ -416,7 +402,7 @@ end
 
 function NS.ShowPortalIfAvailable(title)
     if not SolaQoLDB.enableAutoPortal then return end
-    if not title then return end
+    if NS.IsSecret(title) or not title then return end
 
     -- Skip if already inside unless testing.
     if IsInInstance() and not PortalBtn.isTestMode then return end

@@ -35,7 +35,7 @@ local LustModule = {
 local Dispatcher = CreateFrame("Frame")
 Dispatcher:RegisterEvent("PLAYER_LOGIN")
 Dispatcher:RegisterEvent("PLAYER_ENTERING_WORLD")
-Dispatcher:RegisterEvent("UNIT_AURA")
+Dispatcher:RegisterUnitEvent("UNIT_AURA", "player")
 
 
 local _cachedSec = -1
@@ -279,7 +279,7 @@ function LustModule:ShowTextAlert(mode, isTest, silent)
             f.isColorRed = true
             
             self.Visuals.StartAlertFrame:Show()
-            UIFrameFadeIn(self.Visuals.StartAlertFrame, 0.2, 0, 1)
+            NS.FadeIn(self.Visuals.StartAlertFrame, 0.2, 0, 1)
             if not silent and alertMode ~= "text" then
                 NS.SafePlaySoundFile("Interface\\AddOns\\SolaQoL\\Media\\" .. start_sound, "Master")
             end
@@ -290,7 +290,7 @@ function LustModule:ShowTextAlert(mode, isTest, silent)
             
             self.Visuals.ReadyAlertFrame.isTesting = isTest
             self.Visuals.ReadyAlertFrame:Show()
-            UIFrameFadeIn(self.Visuals.ReadyAlertFrame, 0.2, 0, 1)
+            NS.FadeIn(self.Visuals.ReadyAlertFrame, 0.2, 0, 1)
             if not silent and alertMode ~= "text" then
                 NS.SafePlaySoundFile("Interface\\AddOns\\SolaQoL\\Media\\" .. ready_sound, "Master")
             end
@@ -499,9 +499,16 @@ function LustModule:InitiateDisplay()
 end
 
 function LustModule:CheckForAuraMatches()
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
     for i = 1, #TARGET_DEBUFFS do
-        local data = C_UnitAuras.GetPlayerAuraBySpellID(TARGET_DEBUFFS[i])
-        if data then return data end
+        local ok, data = pcall(C_UnitAuras.GetPlayerAuraBySpellID, TARGET_DEBUFFS[i])
+        if ok then
+            if NS.IsSecret(data) then
+                return true
+            elseif data ~= nil then
+                return data
+            end
+        end
     end
     return nil
 end
@@ -510,21 +517,37 @@ function LustModule:EvaluateAuraChanges()
     if not (SolaQoLDB and SolaQoLDB.enableLust) then return end
 
     local matchedAura = self:CheckForAuraMatches()
+    local hasAura = (matchedAura ~= nil)
 
-    if matchedAura then
+    if hasAura then
         if not self.CurrentAuraState then
             self.CurrentAuraState = true
 
-            local duration = matchedAura.duration or 0
-            local expire   = matchedAura.expirationTime or 0
-
-            if duration > 0 and expire > 0 then
-                local appliedAt = expire - duration
-                local timeSinceApplied = GetTime() - appliedAt
-                if timeSinceApplied <= 5.0 then
-                    self:InitiateDisplay()
-                    self:ShowTextAlert("start")
+            local shouldTrigger = false
+            if type(matchedAura) == "table" then
+                local okDur, duration = pcall(function() return matchedAura.duration end)
+                local okExp, expire   = pcall(function() return matchedAura.expirationTime end)
+                if okDur and okExp and not NS.IsSecret(duration) and not NS.IsSecret(expire)
+                   and type(duration) == "number" and type(expire) == "number" then
+                    if duration > 0 and expire > 0 then
+                        local appliedAt = expire - duration
+                        local timeSinceApplied = GetTime() - appliedAt
+                        if timeSinceApplied <= 5.0 then
+                            shouldTrigger = true
+                        end
+                    end
+                else
+                    -- Aura fields are secret in restricted encounters; trigger on false -> true edge
+                    shouldTrigger = true
                 end
+            else
+                -- Aura object itself is secret; trigger on false -> true edge
+                shouldTrigger = true
+            end
+
+            if shouldTrigger then
+                self:InitiateDisplay()
+                self:ShowTextAlert("start")
             end
         end
     else
@@ -556,7 +579,7 @@ Dispatcher:SetScript("OnEvent", function(_, eventName, arg1)
             LustModule:ShowTextAlert("ready", false, true) -- silent
         end
 
-    elseif eventName == "UNIT_AURA" and arg1 == "player" and LustModule.SystemReady then
+    elseif eventName == "UNIT_AURA" and not NS.IsSecret(arg1) and arg1 == "player" and LustModule.SystemReady then
         LustModule:EvaluateAuraChanges()
     end
 end)

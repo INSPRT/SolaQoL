@@ -4,149 +4,159 @@ local L = SolaQoL_L
 NS.L = L
 
 local issecretvalue = issecretvalue                    -- may be nil
+local canaccessvalue = canaccessvalue                  -- may be nil
 local pcall, type, pairs, ipairs = pcall, type, pairs, ipairs
 local string_find, string_gsub, string_gmatch = string.find, string.gsub, string.gmatch
 local string_format, table_insert = string.format, table.insert
 local GetTime, IsInGroup, IsInRaid = GetTime, IsInGroup, IsInRaid
 local UnitGUID, UnitExists = UnitGUID, UnitExists
 
--- ========== WoW 12.0 (Midnight) API Compatibility Layer ==========
--- Global functions removed in 12.0 are now under C_Item / C_Spell / C_ChatInfo namespaces.
--- These wrappers make the addon work on both old and new API versions.
+-- ========== WoW 12.1.7 (Midnight) API Compatibility & Secret Helpers ==========
+-- Addon-namespace-scoped wrappers (NS.*) that prefer modern C_* namespaces
+-- and NEVER overwrite _G globals, preventing UI taint across addons.
 
--- GetItemInfo -> C_Item.GetItemInfo
-if not GetItemInfo and C_Item and C_Item.GetItemInfo then
-    GetItemInfo = C_Item.GetItemInfo
+function NS.IsSecret(val)
+    if issecretvalue and issecretvalue(val) then return true end
+    if val == nil then return false end
+    if canaccessvalue and not canaccessvalue(val) then return true end
+    return false
 end
 
--- GetItemCount -> C_Item.GetItemCount
-if not GetItemCount and C_Item and C_Item.GetItemCount then
-    GetItemCount = C_Item.GetItemCount
-end
+NS.GetAddOnMetadata         = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+NS.GetItemInfo              = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+NS.GetItemCount             = (C_Item and C_Item.GetItemCount) or GetItemCount
+NS.GetDetailedItemLevelInfo = (C_Item and C_Item.GetDetailedItemLevelInfo) or GetDetailedItemLevelInfo
+NS.GetInventoryItemLink     = (C_Item and C_Item.GetInventoryItemLink) or GetInventoryItemLink
+NS.GetAverageItemLevel      = (C_Item and C_Item.GetAverageItemLevel) or GetAverageItemLevel
+NS.GetItemCooldown          = (C_Container and C_Container.GetItemCooldown) or GetItemCooldown
 
--- GetDetailedItemLevelInfo -> C_Item.GetDetailedItemLevelInfo
-if not GetDetailedItemLevelInfo and C_Item and C_Item.GetDetailedItemLevelInfo then
-    GetDetailedItemLevelInfo = C_Item.GetDetailedItemLevelInfo
-end
+NS.GetSpecialization        = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
+NS.GetNumSpecializations    = (C_SpecializationInfo and C_SpecializationInfo.GetNumSpecializations) or GetNumSpecializations
+NS.GetSpecializationInfo    = (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo) or GetSpecializationInfo
+NS.GetSpecializationInfoByID = (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfoByID) or GetSpecializationInfoByID
+NS.GetInspectSpecialization = (C_SpecializationInfo and C_SpecializationInfo.GetInspectSpecialization) or GetInspectSpecialization
 
--- GetInventoryItemLink -> C_Item.GetInventoryItemLink  (if moved)
-if not GetInventoryItemLink and C_Item and C_Item.GetInventoryItemLink then
-    GetInventoryItemLink = C_Item.GetInventoryItemLink
-end
-
--- GetAverageItemLevel -> C_Item.GetAverageItemLevel (if moved)
-if not GetAverageItemLevel and C_Item and C_Item.GetAverageItemLevel then
-    GetAverageItemLevel = C_Item.GetAverageItemLevel
-end
-
--- GetSpellInfo fallback (already handled per-call in most files, but ensure global exists)
-if not GetSpellInfo and C_Spell and C_Spell.GetSpellInfo then
-    GetSpellInfo = function(spellID)
+function NS.GetSpellInfo(spellID)
+    if not spellID or NS.IsSecret(spellID) then return nil end
+    if C_Spell and C_Spell.GetSpellInfo then
         local info = C_Spell.GetSpellInfo(spellID)
         if info then
             return info.name, nil, info.iconID
         end
         return nil
     end
+    if GetSpellInfo then
+        return GetSpellInfo(spellID)
+    end
+    return nil
 end
 
--- GetSpellCooldown fallback
-if not GetSpellCooldown and C_Spell and C_Spell.GetSpellCooldown then
-    GetSpellCooldown = function(spellID)
+function NS.GetSpellCooldown(spellID)
+    if not spellID or NS.IsSecret(spellID) then return nil end
+    if C_Spell and C_Spell.GetSpellCooldown then
         local cd = C_Spell.GetSpellCooldown(spellID)
         if cd then
             return cd.startTime, cd.duration, cd.isEnabled
         end
         return nil
     end
+    if GetSpellCooldown then
+        return GetSpellCooldown(spellID)
+    end
+    return nil
 end
 
--- GetItemCooldown fallback
-if not GetItemCooldown and C_Container and C_Container.GetItemCooldown then
-    GetItemCooldown = C_Container.GetItemCooldown
-end
-
--- SendChatMessage -> C_ChatInfo.SendChatMessage (prevent accidental direct calls)
-if not SendChatMessage and C_ChatInfo and C_ChatInfo.SendChatMessage then
-    SendChatMessage = C_ChatInfo.SendChatMessage
-end
-
--- UIFrameFadeIn / UIFrameFadeOut removed in 12.0 (used by LustBar.lua)
-if not UIFrameFadeIn then
-    UIFrameFadeIn = function(frame, timeToFade, startAlpha, endAlpha)
-        if not frame then return end
-        startAlpha = startAlpha or 0
-        endAlpha = endAlpha or 1
-        frame:SetAlpha(startAlpha)
-        frame:Show()
-        if timeToFade and timeToFade > 0 then
-            local ag = frame._solaFadeInAG
-            if not ag then
-                ag = frame:CreateAnimationGroup()
-                local anim = ag:CreateAnimation("Alpha")
-                frame._solaFadeInAG = ag
-                frame._solaFadeInAnim = anim
-            end
-            ag:Stop()
-            local anim = frame._solaFadeInAnim
-            anim:SetFromAlpha(startAlpha)
-            anim:SetToAlpha(endAlpha)
-            anim:SetDuration(timeToFade)
-            anim:SetOrder(1)
-            ag:SetScript("OnFinished", function() frame:SetAlpha(endAlpha) end)
-            ag:Play()
-        else
-            frame:SetAlpha(endAlpha)
+function NS.IsSpellKnown(spellID)
+    if not spellID or NS.IsSecret(spellID) then return false end
+    if C_SpellBook then
+        if C_SpellBook.IsSpellKnownOrInSpellBook then
+            local ok, res = pcall(C_SpellBook.IsSpellKnownOrInSpellBook, spellID)
+            if ok and not NS.IsSecret(res) then return res == true end
+        end
+        if C_SpellBook.IsSpellKnown then
+            local ok, res = pcall(C_SpellBook.IsSpellKnown, spellID)
+            if ok and not NS.IsSecret(res) then return res == true end
+        end
+        if C_SpellBook.IsSpellInSpellBook then
+            local ok, res = pcall(C_SpellBook.IsSpellInSpellBook, spellID)
+            if ok and not NS.IsSecret(res) then return res == true end
         end
     end
+    if IsPlayerSpell then
+        local ok, res = pcall(IsPlayerSpell, spellID)
+        if ok and not NS.IsSecret(res) and res then return true end
+    end
+    if IsSpellKnown then
+        local ok, res = pcall(IsSpellKnown, spellID)
+        if ok and not NS.IsSecret(res) and res then return true end
+    end
+    return false
 end
-if not UIFrameFadeOut then
-    UIFrameFadeOut = function(frame, timeToFade, startAlpha, endAlpha)
-        if not frame then return end
-        startAlpha = startAlpha or 1
-        endAlpha = endAlpha or 0
-        frame:SetAlpha(startAlpha)
-        if timeToFade and timeToFade > 0 then
-            local ag = frame._solaFadeOutAG
-            if not ag then
-                ag = frame:CreateAnimationGroup()
-                local anim = ag:CreateAnimation("Alpha")
-                frame._solaFadeOutAG = ag
-                frame._solaFadeOutAnim = anim
-            end
-            ag:Stop()
-            local anim = frame._solaFadeOutAnim
-            anim:SetFromAlpha(startAlpha)
-            anim:SetToAlpha(endAlpha)
-            anim:SetDuration(timeToFade)
-            anim:SetOrder(1)
-            ag:SetScript("OnFinished", function()
-                frame:SetAlpha(endAlpha)
-                if endAlpha <= 0 then frame:Hide() end
-            end)
-            ag:Play()
-        else
+
+function NS.SendChatMessage(msg, chatType, language, target)
+    if NS.IsSecret(msg) or not msg or msg == "" or not chatType then return false end
+    if target ~= nil and NS.IsSecret(target) then return false end
+    local fn = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if not fn then return false end
+    local ok = pcall(fn, msg, chatType, language, target)
+    return ok
+end
+
+function NS.FadeIn(frame, timeToFade, startAlpha, endAlpha)
+    if not frame then return end
+    startAlpha = startAlpha or 0
+    endAlpha = endAlpha or 1
+    frame:SetAlpha(startAlpha)
+    frame:Show()
+    if timeToFade and timeToFade > 0 then
+        local ag = frame._solaFadeInAG
+        if not ag then
+            ag = frame:CreateAnimationGroup()
+            local anim = ag:CreateAnimation("Alpha")
+            frame._solaFadeInAG = ag
+            frame._solaFadeInAnim = anim
+        end
+        ag:Stop()
+        local anim = frame._solaFadeInAnim
+        anim:SetFromAlpha(startAlpha)
+        anim:SetToAlpha(endAlpha)
+        anim:SetDuration(timeToFade)
+        anim:SetOrder(1)
+        ag:SetScript("OnFinished", function() frame:SetAlpha(endAlpha) end)
+        ag:Play()
+    else
+        frame:SetAlpha(endAlpha)
+    end
+end
+
+function NS.FadeOut(frame, timeToFade, startAlpha, endAlpha)
+    if not frame then return end
+    startAlpha = startAlpha or 1
+    endAlpha = endAlpha or 0
+    frame:SetAlpha(startAlpha)
+    if timeToFade and timeToFade > 0 then
+        local ag = frame._solaFadeOutAG
+        if not ag then
+            ag = frame:CreateAnimationGroup()
+            local anim = ag:CreateAnimation("Alpha")
+            frame._solaFadeOutAG = ag
+            frame._solaFadeOutAnim = anim
+        end
+        ag:Stop()
+        local anim = frame._solaFadeOutAnim
+        anim:SetFromAlpha(startAlpha)
+        anim:SetToAlpha(endAlpha)
+        anim:SetDuration(timeToFade)
+        anim:SetOrder(1)
+        ag:SetScript("OnFinished", function()
             frame:SetAlpha(endAlpha)
             if endAlpha <= 0 then frame:Hide() end
-        end
+        end)
+        ag:Play()
+    else
+        frame:SetAlpha(endAlpha)
+        if endAlpha <= 0 then frame:Hide() end
     end
-end
-
--- GetSpecializationInfo family: may be moved in future patches
-if not GetSpecialization and C_SpecializationInfo and C_SpecializationInfo.GetSpecialization then
-    GetSpecialization = C_SpecializationInfo.GetSpecialization
-end
-if not GetNumSpecializations and C_SpecializationInfo and C_SpecializationInfo.GetNumSpecializations then
-    GetNumSpecializations = C_SpecializationInfo.GetNumSpecializations
-end
-if not GetSpecializationInfo and C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo then
-    GetSpecializationInfo = C_SpecializationInfo.GetSpecializationInfo
-end
-if not GetSpecializationInfoByID and C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfoByID then
-    GetSpecializationInfoByID = C_SpecializationInfo.GetSpecializationInfoByID
-end
-if not GetInspectSpecialization and C_SpecializationInfo and C_SpecializationInfo.GetInspectSpecialization then
-    GetInspectSpecialization = C_SpecializationInfo.GetInspectSpecialization
 end
 -- ========== End Compatibility Layer ==========
 
@@ -345,17 +355,16 @@ function NS.SafePlaySoundFile(path, channel, showFeedback)
     return true, handle
 end
 
--- Check for text presence while supporting Blizzard's issecretvalue
+-- Check for readable, non-secret text presence
 function NS.HasText(s)
+    if NS.IsSecret(s) then return false end
     if not s then return false end
-    if issecretvalue and issecretvalue(s) then return true end
-    return s ~= ""
+    return type(s) == "string" and s ~= ""
 end
 
 -- Strip raw localization placeholders (like UNKNOWN) injected by Blizzard
 function NS.CleanGarbage(s)
-    if not NS.HasText(s) then return "" end
-    if issecretvalue and issecretvalue(s) then return s end
+    if NS.IsSecret(s) or not s or type(s) ~= "string" or s == "" then return "" end
     if string_find(s, L.GARBAGE_UNKNOWN1, 1, true) then return "" end
     if string_find(s, L.GARBAGE_UNKNOWN2, 1, true) then return "" end
     return s
@@ -374,12 +383,12 @@ function NS.GetCurrentMembers()
     local maxCount = isRaid and GetNumGroupMembers() or GetNumSubgroupMembers()
     local prefix   = isRaid and "raid" or "party"
     local myGuid = UnitGUID("player")
-    if myGuid then mems[myGuid] = true; count = count + 1 end
+    if not NS.IsSecret(myGuid) and myGuid then mems[myGuid] = true; count = count + 1 end
     for i = 1, maxCount do
         local unit = prefix .. i
         if UnitExists(unit) then
             local guid = UnitGUID(unit)
-            if guid then mems[guid] = true; count = count + 1 end
+            if not NS.IsSecret(guid) and guid then mems[guid] = true; count = count + 1 end
         end
     end
     return mems, count
@@ -423,7 +432,7 @@ function NS.DelayChat(msg, chatType, delayMin, delayMax, showFeedback)
     C_Timer.After(randomDelay, function()
         if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return end
         if chatType == "PARTY" and NS.GetGrpType() ~= "party" then return end
-        C_ChatInfo.SendChatMessage(selectedMsg, chatType)
+        NS.SendChatMessage(selectedMsg, chatType)
         if showFeedback then
             print("|cff00ccff[SolaQoL]|r " .. string_format(L.AUTO_GREET_FEEDBACK_FMT, string_format("%.1f", randomDelay)))
         end
@@ -443,31 +452,47 @@ end
 NS.PatchInspectPVPFrame()
 
 function NS.BuildLFGTitle(name, activityIDs, activityID)
-    name = NS.CleanGarbage(name)
-    if not NS.HasText(name) then return "", false, nil, name end
-
-    local actStr = ""
+    local cat = ""
     local hasCat = false
-    local aID    = nil
+    local aID = nil
 
     if type(activityIDs) == "table" then
         local success, val = pcall(function() return activityIDs[1] end)
-        if success then aID = val end
+        if success and not NS.IsSecret(val) then aID = val end
     end
-    if not aID then aID = activityID end
+    if not aID and not NS.IsSecret(activityID) then aID = activityID end
 
-    if aID and aID > 0 then
+    if not NS.IsSecret(aID) and type(aID) == "number" and aID > 0 and C_LFGList and C_LFGList.GetActivityInfoTable then
         local actInfo = C_LFGList.GetActivityInfoTable(aID)
         if actInfo then
-            local cat = NS.CleanGarbage(actInfo.fullName)
-            if not NS.HasText(cat) then cat = NS.CleanGarbage(actInfo.shortName) end
-            if NS.HasText(cat) then
-                actStr = cat .. " : "
+            local c = NS.CleanGarbage(actInfo.fullName)
+            if not NS.HasText(c) then c = NS.CleanGarbage(actInfo.shortName) end
+            if NS.HasText(c) then
+                cat = c
                 hasCat = true
             end
         end
     end
-    return actStr .. name, hasCat, aID, name
+
+    if NS.IsSecret(name) then
+        if hasCat then
+            return cat, true, aID, ""
+        end
+        return "", false, aID, ""
+    end
+
+    name = NS.CleanGarbage(name)
+    if not NS.HasText(name) then
+        if hasCat then
+            return cat, true, aID, ""
+        end
+        return "", false, nil, ""
+    end
+
+    if hasCat then
+        return cat .. " : " .. name, true, aID, name
+    end
+    return name, false, aID, name
 end
 
 function NS.UpdateActiveTitle(newTitle, force)

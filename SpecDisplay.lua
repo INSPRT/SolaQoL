@@ -252,12 +252,12 @@ local function BuildSpecMenu()
     local items = {}
 
     -- 1) Specializations Header & Items
-    local currentSpecIndex = GetSpecialization()
-    local numSpecs = GetNumSpecializations()
+    local currentSpecIndex = NS.GetSpecialization()
+    local numSpecs = NS.GetNumSpecializations()
     if numSpecs and numSpecs > 0 then
         table.insert(items, { isHeader = true, title = L.SPEC_MENU_TITLE_SPEC or "전문화" })
         for i = 1, numSpecs do
-            local id, name, desc, icon = GetSpecializationInfo(i)
+            local id, name, desc, icon = NS.GetSpecializationInfo(i)
             if name then
                 local isActive = (currentSpecIndex == i)
                 table.insert(items, {
@@ -279,7 +279,7 @@ local function BuildSpecMenu()
     end
 
     -- 2) Saved Talent Loadouts Header & Items for Current Spec
-    local currentSpecID = currentSpecIndex and GetSpecializationInfo(currentSpecIndex)
+    local currentSpecID = currentSpecIndex and NS.GetSpecializationInfo(currentSpecIndex)
     if currentSpecID and C_ClassTalents and C_ClassTalents.GetConfigIDsBySpecID then
         local configIDs = C_ClassTalents.GetConfigIDsBySpecID(currentSpecID)
         if configIDs and #configIDs > 0 then
@@ -501,10 +501,10 @@ end
 
 local function ShowSpecDisplay()
     local displayName
-    local specIndex = GetSpecialization()
+    local specIndex = NS.GetSpecialization()
     local specIcon
     if specIndex then
-        local specID, specName, _, icon = GetSpecializationInfo(specIndex)
+        local specID, specName, _, icon = NS.GetSpecializationInfo(specIndex)
         specIcon = icon
         if specID then
             displayName = GetActiveLoadoutName(specID)
@@ -575,17 +575,32 @@ local function ShowSpecDisplay()
     end
 end
 
+local function HideSpecDisplay(animate)
+    CancelAutoHideTimer()
+    if specMenuFrame and specMenuFrame:IsShown() then
+        specMenuFrame:Hide()
+    end
+    if fadeInGroup then fadeInGroup:Stop() end
+    if fadeOutGroup then fadeOutGroup:Stop() end
+    if dismissGroup then dismissGroup:Stop() end
+    if animate and specDisplayFrame:IsShown() then
+        dismissGroup:Play()
+    else
+        specDisplayFrame:Hide()
+    end
+end
+
 -- Refresh display when active spec or talent loadout changes
 -- Also sync UpdateLastSelectedSavedConfigID on successful loadout swap
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 eventFrame:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
 eventFrame:RegisterEvent("TRAIT_CONFIG_UPDATED")
-eventFrame:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
-eventFrame:RegisterEvent("UNIT_SPELLCAST_FAILED")
+eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
+eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
     -- On cast cancel/fail, clear pending loadout so we don't wrongly update
-    if (event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED") and arg1 == "player" then
+    if (event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED") and not NS.IsSecret(arg1) and arg1 == "player" then
         pendingLoadout = nil
         return
     end
@@ -613,6 +628,7 @@ end)
 
 
 NS.ShowSpecDisplay  = ShowSpecDisplay
+NS.HideSpecDisplay  = HideSpecDisplay
 NS.specDisplayFrame = specDisplayFrame
 NS.specFadeInGroup  = fadeInGroup
 NS.specFadeOutGroup = fadeOutGroup

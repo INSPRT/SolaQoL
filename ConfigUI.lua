@@ -951,7 +951,7 @@ local SelectCategory
 local cachedAddonVer
 local function GetAddonVersion()
     if not cachedAddonVer then
-        local fn = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+        local fn = NS.GetAddOnMetadata
         cachedAddonVer = fn and fn("SolaQoL", "Version") or "0.0.0"
     end
     return cachedAddonVer
@@ -1383,7 +1383,9 @@ builders.portal_lust = function(parent)
     spTestBtn:SetPoint("TOPRIGHT", -PAD, y + 6)
     spTestBtn:SetScript("OnClick", function(self)
         if NS.specDisplayFrame and NS.specDisplayFrame:IsShown() and NS.specDisplayFrame:GetAlpha() > 0.1 then
-            if NS.specDismissGroup then
+            if NS.HideSpecDisplay then
+                NS.HideSpecDisplay(true)
+            elseif NS.specDismissGroup then
                 NS.specDismissGroup:Play()
             else
                 NS.specDisplayFrame:Hide()
@@ -1798,8 +1800,10 @@ builders.ilvl = function(parent)
             })
             rhPopup:SetBackdropColor(C.bgMain[1], C.bgMain[2], C.bgMain[3], 0.98)
             rhPopup:SetBackdropBorderColor(0, 0, 0, 0.65)
+            tinsert(UISpecialFrames, "SolaQoLHearthstonePopup")
             rhPopup:EnableKeyboard(true)
             rhPopup:SetScript("OnKeyDown", function(self, key)
+                if InCombatLockdown() then return end
                 if key == "ESCAPE" then
                     self:SetPropagateKeyboardInput(false)
                     self:Hide()
@@ -1934,6 +1938,7 @@ builders.ilvl = function(parent)
     end
     
     local function ApplyBinding(keyStr)
+        if InCombatLockdown() then return end
         local modifier = ""
         if IsAltKeyDown() then modifier = modifier .. "ALT-" end
         if IsControlKeyDown() then modifier = modifier .. "CTRL-" end
@@ -2011,6 +2016,7 @@ builders.ilvl = function(parent)
     end)
     
     rhUnbindBtn:SetScript("OnClick", function()
+        if InCombatLockdown() then return end
         local oldKeys = {GetBindingKey("CLICK PGRandomHearthstoneBtn:LeftButton")}
         for _, k in ipairs(oldKeys) do
             SetBinding(k)
@@ -2390,7 +2396,7 @@ footerSep:SetColorTexture(C.glassLine[1], C.glassLine[2], C.glassLine[3], C.glas
 
 local versionText = footer:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 versionText:SetPoint("LEFT", 16, -2)
-local getMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+local getMetadata = NS.GetAddOnMetadata
 local addonVerRaw = getMetadata and
                  getMetadata("SolaQoL", "Version") or "1.0.0"
 local addonVer = string.match(addonVerRaw, "^(%d+%.%d+%.%d+)") or addonVerRaw
@@ -2684,11 +2690,13 @@ local function ShowUpdatePopup(ver)
     updatePopup:Show()
 end
 
+local ENABLE_UPDATE_POPUP = false -- Disabled for v0.6.7 per release configuration
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_LOGIN")
 loader:SetScript("OnEvent", function()
+    if not ENABLE_UPDATE_POPUP then return end
     -- Only trigger the popup for specific major versions to avoid re-showing on minor hotfixes
-    local targetPopupVersion = "0.6.6"
+    local targetPopupVersion = "0.6.7"
     if not SolaQoLDB.lastShownPopupVersion or SolaQoLDB.lastShownPopupVersion ~= targetPopupVersion then
         C_Timer.After(2, function() ShowUpdatePopup(targetPopupVersion) end)
     end

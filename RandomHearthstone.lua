@@ -67,10 +67,10 @@ local function GetItemSpellCompat(itemID)
             if data.lines then
                 for _, line in ipairs(data.lines) do
                     -- Check for spell reference in tooltip line data
-                    if line.spellID then
+                    if not NS.IsSecret(line.spellID) and line.spellID then
                         return nil, line.spellID
                     end
-                    if line.tooltipData and line.tooltipData.id then
+                    if line.tooltipData and not NS.IsSecret(line.tooltipData.id) and line.tooltipData.id then
                         return nil, line.tooltipData.id
                     end
                 end
@@ -211,7 +211,7 @@ local function UpdateRandomHearthstone(targetBtn)
     end
     
     local ownedItems = {}
-    if GetItemCount(6948) > 0 and not IsHearthstoneDisabled("6948") then
+    if NS.GetItemCount(6948) > 0 and not IsHearthstoneDisabled("6948") then
         table.insert(ownedItems, "item:6948")
     end
     
@@ -240,7 +240,7 @@ local function UpdateRandomHearthstone(targetBtn)
         targetBtn:SetAttribute("macrotext", "/use item:" .. id)
         if targetBtn.icon then
             local itemID = tonumber(id)
-            local itemName, _, _, _, _, _, _, _, _, itemIcon = GetItemInfo(itemID)
+            local itemName, _, _, _, _, _, _, _, _, itemIcon = NS.GetItemInfo(itemID)
             if not itemName then
                 local _, toyName, icon = C_ToyBox.GetToyInfo(itemID)
                 itemName = toyName
@@ -290,7 +290,7 @@ local function UpdateRandomHearthstone(targetBtn)
     targetBtn:SetAttribute("macrotext", "/use item:" .. id)
     if targetBtn.icon then
         local itemID = tonumber(id)
-        local itemName, _, _, _, _, _, _, _, _, itemIcon = GetItemInfo(itemID)
+        local itemName, _, _, _, _, _, _, _, _, itemIcon = NS.GetItemInfo(itemID)
         if not itemName then
             local _, toyName, icon = C_ToyBox.GetToyInfo(itemID)
             itemName = toyName
@@ -312,34 +312,22 @@ btn:SetScript("PreClick", function(self, button, down)
     end
     
     -- Prevent client lockouts by neutering the macro if casting would fail
-    if UnitIsDeadOrGhost("player") or UnitCastingInfo("player") or UnitChannelInfo("player") then
+    local castName = UnitCastingInfo("player")
+    local chanName = UnitChannelInfo("player")
+    if UnitIsDeadOrGhost("player") or NS.IsSecret(castName) or castName ~= nil or NS.IsSecret(chanName) or chanName ~= nil then
         self:SetAttribute("macrotext", "")
         return
     end
     
     local now = GetTime()
-    local gcdStart, gcdDuration
-    if C_Spell and C_Spell.GetSpellCooldown then
-        local cdInfo = C_Spell.GetSpellCooldown(61304)
-        if cdInfo then
-            gcdStart = cdInfo.startTime
-            gcdDuration = cdInfo.duration
-        end
-    elseif GetSpellCooldown then
-        gcdStart, gcdDuration = GetSpellCooldown(61304)
-    end
-    if gcdStart and gcdDuration and gcdDuration > 0 and (gcdStart + gcdDuration > now) then
+    local gcdStart, gcdDuration = NS.GetSpellCooldown(61304)
+    if not NS.IsSecret(gcdStart) and not NS.IsSecret(gcdDuration) and gcdStart and gcdDuration and gcdDuration > 0 and (gcdStart + gcdDuration > now) then
         self:SetAttribute("macrotext", "")
         return
     end
     
-    local start, duration
-    if C_Container and C_Container.GetItemCooldown then
-        start, duration = C_Container.GetItemCooldown(6948)
-    elseif GetItemCooldown then
-        start, duration = GetItemCooldown(6948)
-    end
-    if start and duration and duration > 0 and (start + duration > now) then
+    local start, duration = NS.GetItemCooldown(6948)
+    if not NS.IsSecret(start) and not NS.IsSecret(duration) and start and duration and duration > 0 and (start + duration > now) then
         self:SetAttribute("macrotext", "")
         return
     end
@@ -354,8 +342,8 @@ function NS.GetOwnedHearthstones()
     
     local list = {}
     
-    if GetItemCount(6948) > 0 then
-        local itemName, _, _, _, _, _, _, _, _, itemIcon = GetItemInfo(6948)
+    if NS.GetItemCount(6948) > 0 then
+        local itemName, _, _, _, _, _, _, _, _, itemIcon = NS.GetItemInfo(6948)
         table.insert(list, {
             id = 6948,
             type = "item",
@@ -485,8 +473,8 @@ end
 
 eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("CHALLENGE_MODE_COMPLETED")
-eventFrame:RegisterEvent("UNIT_SPELLCAST_INTERRUPTED")
-eventFrame:RegisterEvent("UNIT_SPELLCAST_FAILED")
+eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_INTERRUPTED", "player")
+eventFrame:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 local lastRerollTime = 0
 eventFrame:SetScript("OnEvent", function(self, event, unit)
@@ -510,7 +498,7 @@ eventFrame:SetScript("OnEvent", function(self, event, unit)
         if popupBtn:IsShown() and not InCombatLockdown() then
             popupBtn:Hide()
         end
-    elseif (event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED") and unit == "player" then
+    elseif (event == "UNIT_SPELLCAST_INTERRUPTED" or event == "UNIT_SPELLCAST_FAILED") and not NS.IsSecret(unit) and unit == "player" then
         if popupBtn:IsShown() and not InCombatLockdown() then
             local now = GetTime()
             if now - lastRerollTime > 0.5 then

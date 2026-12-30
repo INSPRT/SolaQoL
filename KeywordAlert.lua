@@ -37,6 +37,7 @@ end
 
 -- Check if a string is a combat-protected secret string
 local function IsSecretString(val)
+    if NS.IsSecret(val) then return true end
     if val == nil then return false end
     if type(val) ~= "string" then return true end
     -- Sandboxed check to catch taint errors safely
@@ -95,10 +96,9 @@ end
 -- Scan incoming chat messages for keywords
 function NS.KeywordAlert.OnChatMessage(msg, sender, guid, channelName, channelString)
     if not SolaQoLDB or not SolaQoLDB.enableKeywordAlert then return end
-    if not msg or #parsedKeywords == 0 then return end
-
-    -- Discard restricted secret strings immediately to prevent taint
+    -- Discard restricted secret strings immediately before any boolean test
     if IsSecretString(msg) then return end
+    if not msg or #parsedKeywords == 0 then return end
 
     -- Ignore own messages except in pgkeyword channel
     local isTestChannel = false
@@ -115,16 +115,16 @@ function NS.KeywordAlert.OnChatMessage(msg, sender, guid, channelName, channelSt
 
     local isMyGuid = false
     -- C++ UnitIsUnit is faster than string matching
-    if sender and not IsSecretString(sender) then
+    if not IsSecretString(sender) and sender then
         local ok, match = pcall(UnitIsUnit, sender, "player")
-        if ok and match then
+        if ok and not NS.IsSecret(match) and match then
             isMyGuid = true
         end
     end
 
-    if not isMyGuid and guid and not IsSecretString(guid) then
-        local ok, match = pcall(function() return guid == UnitGUID("player") end)
-        if ok and match then
+    if not isMyGuid and not IsSecretString(guid) and guid then
+        local myGuid = UnitGUID("player")
+        if not NS.IsSecret(myGuid) and myGuid and guid == myGuid then
             isMyGuid = true
         end
     end
