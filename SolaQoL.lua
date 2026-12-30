@@ -327,6 +327,12 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
             if entry then
                 local fullTitle = NS.BuildLFGTitle(entry.name, entry.activityIDs, entry.activityID)
                 NS.UpdateActiveTitle(fullTitle, false)
+                -- Show portal popup immediately when a listing is created/updated
+                -- while already in a party (mirrors EllesmereUI behaviour:
+                -- no need to wait for full party to show the teleport overlay).
+                if NS.HasText(fullTitle) and NS.GetGrpType() == "party" then
+                    NS.ShowPortalIfAvailable(fullTitle)
+                end
             end
         end
 
@@ -505,6 +511,7 @@ SLASH_SOLAQOLCONFIG1 = "/sq"
 SLASH_SOLAQOLCONFIG2 = "/sol"
 SLASH_SOLAQOLCONFIG3 = "/sola"
 SLASH_SOLAQOLCONFIG4 = "/ㄴㅂ"
+SLASH_SOLAQOLCONFIG5 = "/내ㅣㅁ"
 SlashCmdList["SOLAQOLCONFIG"] = SlashCmdList["PARTYGREETSCONFIG"]
 
 -- Toggle auto-release spirit with /rez

@@ -87,7 +87,7 @@ function NS.KeywordAlert.PlayAlertSound()
             path = "Interface\\AddOns\\SolaQoL\\Media\\KeywordSound.mp3"
         end
         if path and path ~= "" then
-            PlaySoundFile(path, "Master")
+            NS.SafePlaySoundFile(path, "Master")
         end
     end
 end

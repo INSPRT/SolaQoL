@@ -10,6 +10,146 @@ local string_format, table_insert = string.format, table.insert
 local GetTime, IsInGroup, IsInRaid = GetTime, IsInGroup, IsInRaid
 local UnitGUID, UnitExists = UnitGUID, UnitExists
 
+-- ========== WoW 12.0 (Midnight) API Compatibility Layer ==========
+-- Global functions removed in 12.0 are now under C_Item / C_Spell / C_ChatInfo namespaces.
+-- These wrappers make the addon work on both old and new API versions.
+
+-- GetItemInfo -> C_Item.GetItemInfo
+if not GetItemInfo and C_Item and C_Item.GetItemInfo then
+    GetItemInfo = C_Item.GetItemInfo
+end
+
+-- GetItemCount -> C_Item.GetItemCount
+if not GetItemCount and C_Item and C_Item.GetItemCount then
+    GetItemCount = C_Item.GetItemCount
+end
+
+-- GetDetailedItemLevelInfo -> C_Item.GetDetailedItemLevelInfo
+if not GetDetailedItemLevelInfo and C_Item and C_Item.GetDetailedItemLevelInfo then
+    GetDetailedItemLevelInfo = C_Item.GetDetailedItemLevelInfo
+end
+
+-- GetInventoryItemLink -> C_Item.GetInventoryItemLink  (if moved)
+if not GetInventoryItemLink and C_Item and C_Item.GetInventoryItemLink then
+    GetInventoryItemLink = C_Item.GetInventoryItemLink
+end
+
+-- GetAverageItemLevel -> C_Item.GetAverageItemLevel (if moved)
+if not GetAverageItemLevel and C_Item and C_Item.GetAverageItemLevel then
+    GetAverageItemLevel = C_Item.GetAverageItemLevel
+end
+
+-- GetSpellInfo fallback (already handled per-call in most files, but ensure global exists)
+if not GetSpellInfo and C_Spell and C_Spell.GetSpellInfo then
+    GetSpellInfo = function(spellID)
+        local info = C_Spell.GetSpellInfo(spellID)
+        if info then
+            return info.name, nil, info.iconID
+        end
+        return nil
+    end
+end
+
+-- GetSpellCooldown fallback
+if not GetSpellCooldown and C_Spell and C_Spell.GetSpellCooldown then
+    GetSpellCooldown = function(spellID)
+        local cd = C_Spell.GetSpellCooldown(spellID)
+        if cd then
+            return cd.startTime, cd.duration, cd.isEnabled
+        end
+        return nil
+    end
+end
+
+-- GetItemCooldown fallback
+if not GetItemCooldown and C_Container and C_Container.GetItemCooldown then
+    GetItemCooldown = C_Container.GetItemCooldown
+end
+
+-- SendChatMessage -> C_ChatInfo.SendChatMessage (prevent accidental direct calls)
+if not SendChatMessage and C_ChatInfo and C_ChatInfo.SendChatMessage then
+    SendChatMessage = C_ChatInfo.SendChatMessage
+end
+
+-- UIFrameFadeIn / UIFrameFadeOut removed in 12.0 (used by LustBar.lua)
+if not UIFrameFadeIn then
+    UIFrameFadeIn = function(frame, timeToFade, startAlpha, endAlpha)
+        if not frame then return end
+        startAlpha = startAlpha or 0
+        endAlpha = endAlpha or 1
+        frame:SetAlpha(startAlpha)
+        frame:Show()
+        if timeToFade and timeToFade > 0 then
+            local ag = frame._solaFadeInAG
+            if not ag then
+                ag = frame:CreateAnimationGroup()
+                local anim = ag:CreateAnimation("Alpha")
+                frame._solaFadeInAG = ag
+                frame._solaFadeInAnim = anim
+            end
+            ag:Stop()
+            local anim = frame._solaFadeInAnim
+            anim:SetFromAlpha(startAlpha)
+            anim:SetToAlpha(endAlpha)
+            anim:SetDuration(timeToFade)
+            anim:SetOrder(1)
+            ag:SetScript("OnFinished", function() frame:SetAlpha(endAlpha) end)
+            ag:Play()
+        else
+            frame:SetAlpha(endAlpha)
+        end
+    end
+end
+if not UIFrameFadeOut then
+    UIFrameFadeOut = function(frame, timeToFade, startAlpha, endAlpha)
+        if not frame then return end
+        startAlpha = startAlpha or 1
+        endAlpha = endAlpha or 0
+        frame:SetAlpha(startAlpha)
+        if timeToFade and timeToFade > 0 then
+            local ag = frame._solaFadeOutAG
+            if not ag then
+                ag = frame:CreateAnimationGroup()
+                local anim = ag:CreateAnimation("Alpha")
+                frame._solaFadeOutAG = ag
+                frame._solaFadeOutAnim = anim
+            end
+            ag:Stop()
+            local anim = frame._solaFadeOutAnim
+            anim:SetFromAlpha(startAlpha)
+            anim:SetToAlpha(endAlpha)
+            anim:SetDuration(timeToFade)
+            anim:SetOrder(1)
+            ag:SetScript("OnFinished", function()
+                frame:SetAlpha(endAlpha)
+                if endAlpha <= 0 then frame:Hide() end
+            end)
+            ag:Play()
+        else
+            frame:SetAlpha(endAlpha)
+            if endAlpha <= 0 then frame:Hide() end
+        end
+    end
+end
+
+-- GetSpecializationInfo family: may be moved in future patches
+if not GetSpecialization and C_SpecializationInfo and C_SpecializationInfo.GetSpecialization then
+    GetSpecialization = C_SpecializationInfo.GetSpecialization
+end
+if not GetNumSpecializations and C_SpecializationInfo and C_SpecializationInfo.GetNumSpecializations then
+    GetNumSpecializations = C_SpecializationInfo.GetNumSpecializations
+end
+if not GetSpecializationInfo and C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo then
+    GetSpecializationInfo = C_SpecializationInfo.GetSpecializationInfo
+end
+if not GetSpecializationInfoByID and C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfoByID then
+    GetSpecializationInfoByID = C_SpecializationInfo.GetSpecializationInfoByID
+end
+if not GetInspectSpecialization and C_SpecializationInfo and C_SpecializationInfo.GetInspectSpecialization then
+    GetInspectSpecialization = C_SpecializationInfo.GetInspectSpecialization
+end
+-- ========== End Compatibility Layer ==========
+
 NS.DB_DEFAULTS = {
     enableHello            = true,
     enableGG               = true,
@@ -283,7 +423,7 @@ function NS.DelayChat(msg, chatType, delayMin, delayMax, showFeedback)
     C_Timer.After(randomDelay, function()
         if IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return end
         if chatType == "PARTY" and NS.GetGrpType() ~= "party" then return end
-        SendChatMessage(selectedMsg, chatType)
+        C_ChatInfo.SendChatMessage(selectedMsg, chatType)
         if showFeedback then
             print("|cff00ccff[SolaQoL]|r " .. string_format(L.AUTO_GREET_FEEDBACK_FMT, string_format("%.1f", randomDelay)))
         end

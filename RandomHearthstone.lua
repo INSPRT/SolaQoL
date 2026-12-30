@@ -43,6 +43,43 @@ local hasScannedToys = false
 local isScanning = false
 local pendingToys = {}
 
+-- Compatibility wrapper: GetItemSpell was removed in WoW 12.0 (Midnight).
+-- Extract spell ID from tooltip data instead.
+local function GetItemSpellCompat(itemID)
+    -- Try legacy global if it still exists
+    if GetItemSpell then
+        local ok, spellName, spellID = pcall(GetItemSpell, itemID)
+        if ok and spellName then return spellName, spellID end
+    end
+    -- Try C_Item.GetItemSpell if available
+    if C_Item and C_Item.GetItemSpell then
+        local ok, spellName, spellID = pcall(C_Item.GetItemSpell, itemID)
+        if ok and spellName then return spellName, spellID end
+    end
+    -- Try modern C_TooltipInfo API to extract spell data from tooltip
+    if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+        if ok and data then
+            -- Process the tooltip data with TooltipUtil if available
+            if TooltipUtil and TooltipUtil.SurfaceArgs then
+                pcall(TooltipUtil.SurfaceArgs, data)
+            end
+            if data.lines then
+                for _, line in ipairs(data.lines) do
+                    -- Check for spell reference in tooltip line data
+                    if line.spellID then
+                        return nil, line.spellID
+                    end
+                    if line.tooltipData and line.tooltipData.id then
+                        return nil, line.tooltipData.id
+                    end
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
 local function ScanForHearthstones()
     if hasScannedToys or isScanning then return end
     isScanning = true
@@ -72,7 +109,7 @@ local function ScanForHearthstones()
             if PlayerHasToy(i) then
                 if i ~= 140192 and i ~= 110560 then -- Exclude Dalaran & Garrison
                     local _, toyName = C_ToyBox.GetToyInfo(i)
-                    local _, spellID = GetItemSpell(i)
+                    local _, spellID = GetItemSpellCompat(i)
                     
                     if not toyName then
                         if C_Item and C_Item.RequestLoadItemDataByID then
@@ -111,7 +148,7 @@ local function ScanForHearthstones()
                     for idx = #pendingToys, 1, -1 do
                         local toyID = pendingToys[idx]
                         local _, toyName = C_ToyBox.GetToyInfo(toyID)
-                        local _, spellID = GetItemSpell(toyID)
+                        local _, spellID = GetItemSpellCompat(toyID)
                         
                         if toyName then
                             table.remove(pendingToys, idx)

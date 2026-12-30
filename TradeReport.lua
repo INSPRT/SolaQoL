@@ -12,14 +12,20 @@ local TradeData = {
     statusTag = ""
 }
 
-local ERR_EVENTS = {
-    [ERR_TRADE_BAG] = true, [ERR_TRADE_BAG_FULL] = true,
-    [ERR_TRADE_BLOCKED_S] = true, [ERR_TRADE_BOUND_ITEM] = true,
-    [ERR_TRADE_GROUND_ITEM] = true, [ERR_TRADE_MAX_COUNT_EXCEEDED] = true,
-    [ERR_TRADE_QUEST_ITEM] = true, [ERR_TRADE_REQUEST_S] = true,
-    [ERR_TRADE_TARGET_BAG_FULL] = true, [ERR_TRADE_TARGET_DEAD] = true,
-    [ERR_TRADE_TOO_FAR] = true, [ERR_TRADE_TARGET_MAX_COUNT_EXCEEDED] = true,
-}
+local ERR_EVENTS = {}
+local function SafeAddErr(key) if key then ERR_EVENTS[key] = true end end
+SafeAddErr(ERR_TRADE_BAG)
+SafeAddErr(ERR_TRADE_BAG_FULL)
+SafeAddErr(ERR_TRADE_BLOCKED_S)
+SafeAddErr(ERR_TRADE_BOUND_ITEM)
+SafeAddErr(ERR_TRADE_GROUND_ITEM)
+SafeAddErr(ERR_TRADE_MAX_COUNT_EXCEEDED)
+SafeAddErr(ERR_TRADE_QUEST_ITEM)
+SafeAddErr(ERR_TRADE_REQUEST_S)
+SafeAddErr(ERR_TRADE_TARGET_BAG_FULL)
+SafeAddErr(ERR_TRADE_TARGET_DEAD)
+SafeAddErr(ERR_TRADE_TOO_FAR)
+SafeAddErr(ERR_TRADE_TARGET_MAX_COUNT_EXCEEDED)
 
 
 
@@ -127,16 +133,16 @@ local function AnnounceTrade(statusLabel, summaryStr)
     local isSentToOthers = false
     
     if SolaQoLDB.tradeWhisper and TradeData.targetName and TradeData.targetName ~= "" then
-        SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "WHISPER", nil, TradeData.targetName)
+        C_ChatInfo.SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "WHISPER", nil, TradeData.targetName)
         isSentToOthers = true
     end
     
     if SolaQoLDB.tradeParty then
         if IsInRaid() then
-            SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "RAID")
+            C_ChatInfo.SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "RAID")
             isSentToOthers = true
         elseif IsInGroup() then
-            SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "PARTY")
+            C_ChatInfo.SendChatMessage(string.format("[SolaQoL] %s", msgForChat), "PARTY")
             isSentToOthers = true
         end
     end
@@ -181,7 +187,21 @@ local function HandleTradeEvent(ev, arg1, arg2)
     elseif ev == "TRADE_REQUEST_CANCEL" then
         TradeData.statusTag = TradeData.statusTag .. "2"
 
-    elseif ev == "TRADE_ACCEPT_UPDATE" or ev == "TRADE_PLAYER_ITEM_CHANGED" or ev == "TRADE_TARGET_ITEM_CHANGED" then
+    elseif ev == "TRADE_ACCEPT_UPDATE" then
+        -- Money is reliably available even during trade completion
+        TradeData.playerMoney = GetPlayerTradeMoney()
+        TradeData.targetMoney = GetTargetTradeMoney()
+        -- Items may already be cleared by the client during accept processing;
+        -- only overwrite if API still returns valid data, preserving existing captures.
+        for i = 1, 6 do
+            local pName, _, pNum = GetTradePlayerItemInfo(i)
+            if pName then TradeData.playerItems[i] = { name = pName, count = pNum or 1 } end
+            local tName, _, tNum = GetTradeTargetItemInfo(i)
+            if tName then TradeData.targetItems[i] = { name = tName, count = tNum or 1 } end
+        end
+
+    elseif ev == "TRADE_PLAYER_ITEM_CHANGED" or ev == "TRADE_TARGET_ITEM_CHANGED" then
+        -- Trade window is definitely active here; full wipe+repopulate is safe
         UpdateTradeData()
 
     elseif ev == "UI_INFO_MESSAGE" then

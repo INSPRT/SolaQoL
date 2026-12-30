@@ -179,7 +179,7 @@ PortalBtn.AnnounceBtn:SetScript("OnClick", function()
         if PortalBtn.isTestMode and not (IsInGroup() and UnitIsGroupLeader("player")) then
             print("|cff00ccff[SolaQoL Test]|r 파티 채팅 시뮬레이션: " .. msg)
         elseif msg ~= "" then
-            SendChatMessage(msg, "PARTY")
+            C_ChatInfo.SendChatMessage(msg, "PARTY")
         end
     end
 end)

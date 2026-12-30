@@ -195,7 +195,7 @@ local function PlaySoundPreview(val, defaultSoundKit)
         if path and path ~= "" then
             local lowerPath = string.lower(path)
             if string.find(lowerPath, "\\") or string.match(lowerPath, "%.mp3$") or string.match(lowerPath, "%.ogg$") or string.match(lowerPath, "%.wav$") then
-                PlaySoundFile(path, "Master")
+                NS.SafePlaySoundFile(path, "Master")
             else
                 local kitId = tonumber(path)
                 if kitId then
@@ -2519,7 +2519,7 @@ if Settings and Settings.RegisterCanvasLayoutCategory then
     local category = Settings.RegisterCanvasLayoutCategory(p, p.name)
     Settings.RegisterAddOnCategory(category)
     p.category = category
-else
+elseif InterfaceOptions_AddCategory then
     InterfaceOptions_AddCategory(p)
 end
 
@@ -2623,7 +2623,7 @@ local function ShowUpdatePopup(ver)
             local targetWidth = self:GetWidth() - 2
             if not self.fillWidth then self.fillWidth = 1 end
             if self.fillWidth < targetWidth then
-                self.fillWidth = self.fillWidth + (targetWidth / 1.5) * elapsed
+                self.fillWidth = self.fillWidth + (targetWidth / 2.0) * elapsed
                 if self.fillWidth > targetWidth then self.fillWidth = targetWidth end
                 fill:SetWidth(self.fillWidth)
             end
@@ -2688,7 +2688,7 @@ local loader = CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_LOGIN")
 loader:SetScript("OnEvent", function()
     -- Only trigger the popup for specific major versions to avoid re-showing on minor hotfixes
-    local targetPopupVersion = "0.5.2"
+    local targetPopupVersion = "0.6.6"
     if not SolaQoLDB.lastShownPopupVersion or SolaQoLDB.lastShownPopupVersion ~= targetPopupVersion then
         C_Timer.After(2, function() ShowUpdatePopup(targetPopupVersion) end)
     end

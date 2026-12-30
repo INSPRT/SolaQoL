@@ -253,9 +253,9 @@ function LustModule:ShowTextAlert(mode, isTest, silent)
     if alertMode == "audio" then
         if not silent then
             if mode == "start" then
-                NS.SafePlaySoundFile(SolaQoL.SoundPath .. start_sound, "Master")
+                NS.SafePlaySoundFile("Interface\\AddOns\\SolaQoL\\Media\\" .. start_sound, "Master")
             elseif mode == "ready" then
-                NS.SafePlaySoundFile(SolaQoL.SoundPath .. ready_sound, "Master")
+                NS.SafePlaySoundFile("Interface\\AddOns\\SolaQoL\\Media\\" .. ready_sound, "Master")
             end
         end
         return
