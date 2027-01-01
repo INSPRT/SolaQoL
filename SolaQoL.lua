@@ -71,7 +71,9 @@ local function OnRosterUpdate()
     end
 
 
-    if hasNew then
+    local isFullPartyNow = (nType == "party" and nCount >= 5 and oCount < 5)
+
+    if hasNew and not isFullPartyNow then
         local shouldPlay = (nType == "party") or (nType == "raid" and SolaQoLDB.enableRaidSound)
         if shouldPlay and not SolaQoLDB.muteNewMember then
             if SolaQoLDB.customSoundNewMember and SolaQoLDB.customSoundNewMember ~= "" then
@@ -83,7 +85,7 @@ local function OnRosterUpdate()
     end
 
 
-    if nType == "party" and nCount >= 5 and oCount < 5 then
+    if isFullPartyNow then
         NS.FlashClientIcon()
         if not SolaQoLDB.muteFullParty then
             if SolaQoLDB.customSoundFullParty and SolaQoLDB.customSoundFullParty ~= "" then
@@ -205,6 +207,7 @@ f:SetScript("OnEvent", function(_, ev, arg1, arg2)
             local ver = getMetadata and getMetadata("SolaQoL", "Version") or "1.0.0"
             local fmt = L.WELCOME_MSG_FMT or "|cff00ccff[SolaQoL]|r %s Activated."
             print(string_format(fmt, ver))
+            if NS.UpdateBlizzardSoundMutes then NS.UpdateBlizzardSoundMutes() end
         end
 
         St.isInit       = false

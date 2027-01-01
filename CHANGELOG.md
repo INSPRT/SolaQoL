@@ -1,3 +1,7 @@
+# 27-01-02 / v0.6.8
+
+* Minor Updates
+
 # 26-12-30 / v0.6.7
 
 * Updated for WoW 12.1.7 compatibility and bug fixes.

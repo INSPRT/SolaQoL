@@ -243,6 +243,7 @@ function NS.InitDB()
     end
 
     if NS.UpdateMinimapButton then NS.UpdateMinimapButton() end
+    if NS.UpdateBlizzardSoundMutes then NS.UpdateBlizzardSoundMutes() end
 end
 
 NS.CHAR_DB_DEFAULTS = {
@@ -353,6 +354,70 @@ function NS.SafePlaySoundFile(path, channel, showFeedback)
         return false
     end
     return true, handle
+end
+
+-- Blizzard default sound FileDataIDs mapped to SolaQoL sound settings
+-- 567451  = SOUNDKIT.IG_PLAYER_INVITE (880) / IG_PLAYER_INVITE_ACCEPT (881)
+-- 1067667 = SOUNDKIT.UI_GROUP_FINDER_RECEIVE_APPLICATION (47615)
+local BLIZZ_SOUND_MUTES = {
+    newMember    = 567451,
+    newApplicant = 1067667,
+}
+local activeMutedFileIDs = {}
+local previewReapplyTimer = nil
+
+local function HasCustomSoundSetting(val)
+    return type(val) == "string" and val ~= "" and val ~= "default" and val ~= "custom"
+end
+
+local function SetBlizzSoundMuted(fileID, shouldMute)
+    if not fileID then return end
+    if shouldMute then
+        if not activeMutedFileIDs[fileID] and MuteSoundFile then
+            MuteSoundFile(fileID)
+            activeMutedFileIDs[fileID] = true
+        end
+    else
+        if activeMutedFileIDs[fileID] and UnmuteSoundFile then
+            UnmuteSoundFile(fileID)
+            activeMutedFileIDs[fileID] = nil
+        end
+    end
+end
+
+function NS.UpdateBlizzardSoundMutes()
+    if not SolaQoLDB then return end
+    local muteNewMemberBlizz = HasCustomSoundSetting(SolaQoLDB.customSoundNewMember) and not SolaQoLDB.muteNewMember
+    local muteNewAppBlizz    = HasCustomSoundSetting(SolaQoLDB.customSoundNewApplicant) and not SolaQoLDB.muteNewApplicant
+
+    SetBlizzSoundMuted(BLIZZ_SOUND_MUTES.newMember, muteNewMemberBlizz)
+    SetBlizzSoundMuted(BLIZZ_SOUND_MUTES.newApplicant, muteNewAppBlizz)
+end
+
+-- Preview helper: temporarily unmutes a muted default SoundKit so ConfigUI preview still plays
+function NS.PlaySoundUnmuted(soundKitID, channel)
+    if not soundKitID then return end
+    local tempFileID = nil
+    if SOUNDKIT and soundKitID == SOUNDKIT.IG_PLAYER_INVITE and activeMutedFileIDs[BLIZZ_SOUND_MUTES.newMember] then
+        tempFileID = BLIZZ_SOUND_MUTES.newMember
+    elseif SOUNDKIT and soundKitID == SOUNDKIT.UI_GROUP_FINDER_RECEIVE_APPLICATION and activeMutedFileIDs[BLIZZ_SOUND_MUTES.newApplicant] then
+        tempFileID = BLIZZ_SOUND_MUTES.newApplicant
+    end
+
+    if tempFileID and UnmuteSoundFile then
+        UnmuteSoundFile(tempFileID)
+        activeMutedFileIDs[tempFileID] = nil
+    end
+
+    PlaySound(soundKitID, channel or "Master")
+
+    if tempFileID then
+        if previewReapplyTimer then previewReapplyTimer:Cancel() end
+        previewReapplyTimer = C_Timer.NewTimer(1.5, function()
+            previewReapplyTimer = nil
+            NS.UpdateBlizzardSoundMutes()
+        end)
+    end
 end
 
 -- Check for readable, non-secret text presence

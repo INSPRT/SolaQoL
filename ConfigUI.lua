@@ -169,7 +169,7 @@ local function PlaySoundPreview(val, defaultSoundKit)
     if not val or val == "" or val == "custom" then return end
     
     if val == "default" and defaultSoundKit then
-        PlaySound(defaultSoundKit, "Master")
+        NS.PlaySoundUnmuted(defaultSoundKit, "Master")
         return
     end
 
@@ -586,6 +586,7 @@ local function CreateSoundRow(parent, labelText, dbKeyPath, dbKeyMute,
         
         box:SetText(text)
         SolaQoLDB[dbKeyPath] = text
+        if NS.UpdateBlizzardSoundMutes then NS.UpdateBlizzardSoundMutes() end
         box:ClearFocus()
         print("|cff00ccff[SolaQoL]|r " .. savedMsg)
     end)
@@ -604,6 +605,7 @@ local function CreateSoundRow(parent, labelText, dbKeyPath, dbKeyMute,
             saveBtn:Hide()
             SolaQoLDB[dbKeyPath] = val
         end
+        if NS.UpdateBlizzardSoundMutes then NS.UpdateBlizzardSoundMutes() end
     end
 
     local playBtn = CreateBtn(parent, L.PLAY, 55, "amber")
@@ -611,7 +613,7 @@ local function CreateSoundRow(parent, labelText, dbKeyPath, dbKeyMute,
     playBtn:SetScript("OnClick", function()
         local soundVal = SolaQoLDB[dbKeyPath]
         if not soundVal or soundVal == "" or soundVal == "default" then
-            PlaySound(defaultSoundKit, "Master")
+            NS.PlaySoundUnmuted(defaultSoundKit, "Master")
         else
             NS.SafePlaySoundFile(soundVal, "Master", true)
         end
@@ -681,6 +683,7 @@ local function CreateSoundRow(parent, labelText, dbKeyPath, dbKeyMute,
     muteBtn:SetScript("OnClick", function()
         SolaQoLDB[dbKeyMute] = not SolaQoLDB[dbKeyMute]
         updateVisual()
+        if NS.UpdateBlizzardSoundMutes then NS.UpdateBlizzardSoundMutes() end
         if SolaQoLDB[dbKeyMute] then
             print("|cff00ccff[SolaQoL]|r " .. offMsg)
         else
